@@ -259,7 +259,10 @@ func TestCreateSandboxRequest_ValidateMetadata(t *testing.T) {
 
 	assert.NoError(t, base(map[string]string{"env": "prod", "user": "alice"}).Validate())
 	assert.ErrorContains(t, base(map[string]string{"": "val"}).Validate(), "metadata key cannot be empty")
-	assert.ErrorContains(t, base(map[string]string{strings.Repeat("k", maxMetadataKeyLength+1): "v"}).Validate(), "exceeds maximum length")
+	longKey := strings.Repeat("k", maxMetadataKeyLength+1)
+	err := base(map[string]string{longKey: "v"}).Validate()
+	assert.ErrorContains(t, err, fmt.Sprintf("length %d exceeds maximum length of %d", len(longKey), maxMetadataKeyLength))
+	assert.NotContains(t, err.Error(), longKey)
 	assert.ErrorContains(t, base(map[string]string{"k": strings.Repeat("v", maxMetadataValueLength+1)}).Validate(), "exceeds maximum length")
 
 	tooMany := make(map[string]string, maxMetadataEntries+1)

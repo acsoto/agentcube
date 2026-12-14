@@ -167,7 +167,7 @@ func validateMetadata(metadata map[string]string) error {
 			return fmt.Errorf("metadata key cannot be empty")
 		}
 		if len(k) > maxMetadataKeyLength {
-			return fmt.Errorf("metadata key %q exceeds maximum length of %d", k, maxMetadataKeyLength)
+			return fmt.Errorf("metadata key length %d exceeds maximum length of %d", len(k), maxMetadataKeyLength)
 		}
 		if len(v) > maxMetadataValueLength {
 			return fmt.Errorf("metadata value for key %q exceeds maximum length of %d", k, maxMetadataValueLength)

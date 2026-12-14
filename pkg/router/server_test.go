@@ -21,11 +21,13 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/volcano-sh/agentcube/pkg/router/e2b"
 )
 
 func setupTestEnv(t *testing.T) {
@@ -320,6 +322,7 @@ func TestServer_RedisIntegration(t *testing.T) {
 	}
 }
 
+<<<<<<< HEAD
 func TestServer_ReadHeaderTimeout(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -407,4 +410,19 @@ func TestServer_ReadHeaderTimeout(t *testing.T) {
 			t.Fatalf("server did not close slow-header connection in time: %v", err)
 		}
 	})
+=======
+func TestServer_E2BDisabledWhenOIDCEnabled(t *testing.T) {
+	s := &Server{
+		config:        &Config{MaxConcurrentRequests: 10},
+		oidcValidator: &OIDCValidator{},
+		e2bHandler:    e2b.NewHandler(nil),
+	}
+	s.setupRoutes()
+
+	w := httptest.NewRecorder()
+	s.engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/sandboxes/sess-1", nil))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when OIDC is enabled, got %d", w.Code)
+	}
+>>>>>>> e26dd85 (feat(router): add E2B health and sandbox get endpoints)
 }

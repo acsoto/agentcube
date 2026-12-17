@@ -30,6 +30,8 @@ type RuntimeV1alpha1Interface interface {
 	RESTClient() rest.Interface
 	AgentRuntimesGetter
 	CodeInterpretersGetter
+	SandboxNodesGetter
+	SandboxPoolsGetter
 }
 
 // RuntimeV1alpha1Client is used to interact with features provided by the runtime group.
@@ -43,6 +45,14 @@ func (c *RuntimeV1alpha1Client) AgentRuntimes(namespace string) AgentRuntimeInte
 
 func (c *RuntimeV1alpha1Client) CodeInterpreters(namespace string) CodeInterpreterInterface {
 	return newCodeInterpreters(c, namespace)
+}
+
+func (c *RuntimeV1alpha1Client) SandboxNodes() SandboxNodeInterface {
+	return newSandboxNodes(c)
+}
+
+func (c *RuntimeV1alpha1Client) SandboxPools() SandboxPoolInterface {
+	return newSandboxPools(c)
 }
 
 // NewForConfig creates a new RuntimeV1alpha1Client for the given config.

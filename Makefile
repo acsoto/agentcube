@@ -84,7 +84,15 @@ build-router: generate ## Build agentcube-router binary
 	@echo "Building agentcube-router..."
 	go build -o bin/agentcube-router ./cmd/router
 
-build-all: build build-router ## Build all binaries
+build-sandbox-pool-controller: generate ## Build sandbox-pool-controller binary
+	@echo "Building sandbox-pool-controller..."
+	go build -o bin/sandbox-pool-controller ./cmd/sandbox-pool-controller
+
+build-sandbox-manager: generate ## Build sandbox-manager binary
+	@echo "Building sandbox-manager..."
+	go build -o bin/sandbox-manager ./cmd/sandbox-manager
+
+build-all: build build-router build-sandbox-pool-controller build-sandbox-manager ## Build all binaries
 
 # Run server (development mode)
 run:

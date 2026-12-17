@@ -35,6 +35,20 @@ var (
 	AgentRuntimeGroupVersionKind = GroupVersion.WithKind("AgentRuntime")
 )
 
+// SandboxPool type metadata.
+var (
+	SandboxPoolKind             = "SandboxPool"
+	SandboxPoolListKind         = "SandboxPoolList"
+	SandboxPoolGroupVersionKind = GroupVersion.WithKind("SandboxPool")
+)
+
+// SandboxNode type metadata.
+var (
+	SandboxNodeKind             = "SandboxNode"
+	SandboxNodeListKind         = "SandboxNodeList"
+	SandboxNodeGroupVersionKind = GroupVersion.WithKind("SandboxNode")
+)
+
 // SchemeGroupVersion is group version used to register these objects
 var SchemeGroupVersion = GroupVersion
 

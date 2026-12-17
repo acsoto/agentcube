@@ -28,6 +28,10 @@ type Interface interface {
 	AgentRuntimes() TypedAgentRuntimeInformer
 	// CodeInterpreters returns a CodeInterpreterInformer.
 	CodeInterpreters() TypedCodeInterpreterInformer
+	// SandboxNodes returns a SandboxNodeInformer.
+	SandboxNodes() TypedSandboxNodeInformer
+	// SandboxPools returns a SandboxPoolInformer.
+	SandboxPools() TypedSandboxPoolInformer
 }
 
 type version struct {
@@ -49,4 +53,14 @@ func (v *version) AgentRuntimes() TypedAgentRuntimeInformer {
 // CodeInterpreters returns a TypedCodeInterpreterInformer.
 func (v *version) CodeInterpreters() TypedCodeInterpreterInformer {
 	return &codeInterpreterInformer{factory: v.factory, namespace: v.namespace, tweakListOptions: v.tweakListOptions}
+}
+
+// SandboxNodes returns a TypedSandboxNodeInformer.
+func (v *version) SandboxNodes() TypedSandboxNodeInformer {
+	return &sandboxNodeInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
+}
+
+// SandboxPools returns a TypedSandboxPoolInformer.
+func (v *version) SandboxPools() TypedSandboxPoolInformer {
+	return &sandboxPoolInformer{factory: v.factory, tweakListOptions: v.tweakListOptions}
 }

@@ -21,3 +21,7 @@ package v1alpha1
 type AgentRuntimeExpansion interface{}
 
 type CodeInterpreterExpansion interface{}
+
+type SandboxNodeExpansion interface{}
+
+type SandboxPoolExpansion interface{}

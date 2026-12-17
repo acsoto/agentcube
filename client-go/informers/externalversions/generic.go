@@ -57,6 +57,10 @@ func (f *sharedInformerFactory) ForResource(resource schema.GroupVersionResource
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Runtime().V1alpha1().AgentRuntimes().Informer()}, nil
 	case v1alpha1.SchemeGroupVersion.WithResource("codeinterpreters"):
 		return &genericInformer{resource: resource.GroupResource(), informer: f.Runtime().V1alpha1().CodeInterpreters().Informer()}, nil
+	case v1alpha1.SchemeGroupVersion.WithResource("sandboxnodes"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Runtime().V1alpha1().SandboxNodes().Informer()}, nil
+	case v1alpha1.SchemeGroupVersion.WithResource("sandboxpools"):
+		return &genericInformer{resource: resource.GroupResource(), informer: f.Runtime().V1alpha1().SandboxPools().Informer()}, nil
 
 	}
 

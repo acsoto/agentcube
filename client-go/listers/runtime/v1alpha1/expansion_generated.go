@@ -33,3 +33,11 @@ type CodeInterpreterListerExpansion interface{}
 // CodeInterpreterNamespaceListerExpansion allows custom methods to be added to
 // CodeInterpreterNamespaceLister.
 type CodeInterpreterNamespaceListerExpansion interface{}
+
+// SandboxNodeListerExpansion allows custom methods to be added to
+// SandboxNodeLister.
+type SandboxNodeListerExpansion interface{}
+
+// SandboxPoolListerExpansion allows custom methods to be added to
+// SandboxPoolLister.
+type SandboxPoolListerExpansion interface{}

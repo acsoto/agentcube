@@ -36,6 +36,14 @@ func (c *FakeRuntimeV1alpha1) CodeInterpreters(namespace string) v1alpha1.CodeIn
 	return newFakeCodeInterpreters(c, namespace)
 }
 
+func (c *FakeRuntimeV1alpha1) SandboxNodes() v1alpha1.SandboxNodeInterface {
+	return newFakeSandboxNodes(c)
+}
+
+func (c *FakeRuntimeV1alpha1) SandboxPools() v1alpha1.SandboxPoolInterface {
+	return newFakeSandboxPools(c)
+}
+
 // RESTClient returns a RESTClient that is used to communicate
 // with API server by this client implementation.
 func (c *FakeRuntimeV1alpha1) RESTClient() rest.Interface {

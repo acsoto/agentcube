@@ -1,0 +1,284 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.22.0
+  name: sandboxpools.runtime.agentcube.volcano.sh
+spec:
+  group: runtime.agentcube.volcano.sh
+  names:
+    kind: SandboxPool
+    listKind: SandboxPoolList
+    plural: sandboxpools
+    singular: sandboxpool
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.totalResources.cpu
+      name: TotalCPU
+      type: string
+    - jsonPath: .spec.totalResources.memory
+      name: TotalMem
+      type: string
+    - jsonPath: .status.allocatedResources.cpu
+      name: AllocCPU
+      type: string
+    - jsonPath: .status.allocatedResources.memory
+      name: AllocMem
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          SandboxPool defines the cluster-wide resource reservation ceiling for sandboxes.
+          It is a cluster-scoped singleton named "default".
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: Spec defines the desired reservation budget and node allocation
+              constraints.
+            properties:
+              maxNodeShare:
+                default: 25
+                description: |-
+                  MaxNodeShare is the maximum percentage (1-100) of each physical node's allocatable
+                  CPU and memory that may be reserved. Defaults to 25.
+                format: int32
+                maximum: 100
+                minimum: 1
+                type: integer
+              minNodeResources:
+                additionalProperties:
+                  anyOf:
+                  - type: integer
+                  - type: string
+                  pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                  x-kubernetes-int-or-string: true
+                description: |-
+                  MinNodeResources is the minimum absolute CPU and memory budget for an initial
+                  SandboxNode allocation. Defaults to 1 CPU / 2Gi memory.
+                type: object
+              nodeSelector:
+                description: |-
+                  NodeSelector restricts which physical nodes can receive new reservations.
+                  When omitted or empty, all physical nodes are eligible.
+                properties:
+                  matchExpressions:
+                    description: matchExpressions is a list of label selector requirements.
+                      The requirements are ANDed.
+                    items:
+                      description: |-
+                        A label selector requirement is a selector that contains values, a key, and an operator that
+                        relates the key and values.
+                      properties:
+                        key:
+                          description: key is the label key that the selector applies
+                            to.
+                          type: string
+                        operator:
+                          description: |-
+                            operator represents a key's relationship to a set of values.
+                            Valid operators are In, NotIn, Exists and DoesNotExist.
+                          type: string
+                        values:
+                          description: |-
+                            values is an array of string values. If the operator is In or NotIn,
+                            the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                            the values array must be empty. This array is replaced during a strategic
+                            merge patch.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - key
+                      - operator
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  matchLabels:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                      map is equivalent to an element of matchExpressions, whose key field is "key", the
+                      operator is "In", and the values array contains only "value". The requirements are ANDed.
+                    type: object
+                type: object
+                x-kubernetes-map-type: atomic
+                x-kubernetes-validations:
+                - message: each matchExpression must have a non-empty key, valid operator
+                    (In, NotIn, Exists, DoesNotExist), non-empty values for In/NotIn,
+                    and no values for Exists/DoesNotExist
+                  rule: '!has(self.matchExpressions) || self.matchExpressions.all(e,
+                    size(e.key) > 0 && ((e.operator in [''In'', ''NotIn''] && has(e.values)
+                    && size(e.values) > 0) || (e.operator in [''Exists'', ''DoesNotExist'']
+                    && (!has(e.values) || size(e.values) == 0))))'
+                - message: matchLabels keys must be non-empty (<= 317 chars) and values
+                    <= 63 chars
+                  rule: '!has(self.matchLabels) || self.matchLabels.all(k, size(k)
+                    > 0 && size(k) <= 317 && size(self.matchLabels[k]) <= 63)'
+              totalResources:
+                additionalProperties:
+                  anyOf:
+                  - type: integer
+                  - type: string
+                  pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                  x-kubernetes-int-or-string: true
+                description: |-
+                  TotalResources is the cluster-wide reservation ceiling.
+                  In v1 only cpu and memory are supported, and both are required and must be positive.
+                type: object
+            required:
+            - totalResources
+            type: object
+            x-kubernetes-validations:
+            - message: SandboxPool spec is immutable in day 1
+              rule: self == oldSelf
+          status:
+            description: Status reports the controller-observed budget allocation
+              state.
+            properties:
+              allocatedResources:
+                additionalProperties:
+                  anyOf:
+                  - type: integer
+                  - type: string
+                  pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                  x-kubernetes-int-or-string: true
+                description: |-
+                  AllocatedResources is the total CPU and memory budget allocated to SandboxNodes,
+                  including any in-flight PendingAllocation.
+                type: object
+              conditions:
+                description: Conditions report pool reconciliation status and allocation
+                  issues.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              observedGeneration:
+                description: ObservedGeneration is the most recent generation processed
+                  by the controller.
+                format: int64
+                type: integer
+              pendingAllocation:
+                description: |-
+                  PendingAllocation tracks a booked but not yet finalized SandboxNode creation
+                  so controller restarts resume without double-booking budget.
+                properties:
+                  nodeRef:
+                    description: NodeRef identifies the target physical Node.
+                    properties:
+                      name:
+                        description: Name is the physical Kubernetes Node name.
+                        minLength: 1
+                        type: string
+                      uid:
+                        description: UID is the physical Kubernetes Node UID.
+                        type: string
+                    required:
+                    - name
+                    - uid
+                    type: object
+                  resources:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: Resources is the CPU and memory budget booked for
+                      this allocation.
+                    type: object
+                  sandboxNodeName:
+                    description: SandboxNodeName is the deterministic name of the
+                      SandboxNode to create.
+                    type: string
+                required:
+                - nodeRef
+                - resources
+                - sandboxNodeName
+                type: object
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: SandboxPool name must be 'default'
+          rule: self.metadata.name == 'default'
+    served: true
+    storage: true
+    subresources:
+      status: {}

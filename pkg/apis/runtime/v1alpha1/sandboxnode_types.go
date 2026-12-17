@@ -22,16 +22,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// SandboxPoolNameDefault is the v1 VM pool identifier.
-const SandboxPoolNameDefault = "default"
-
-// NodeRef identifies a physical Kubernetes Node by name.
-type NodeRef struct {
-	// Name is the name of the Kubernetes Node.
-	// +kubebuilder:validation:Required
-	Name string `json:"name"`
-}
-
 // SandboxNode represents a sandbox resource reservation slice on a physical Kubernetes Node.
 // It is created and managed by the sandbox-pool-controller, one per selected physical Node.
 // +genclient

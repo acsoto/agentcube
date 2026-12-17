@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/cache"
 
+	cubelisters "github.com/volcano-sh/agentcube/client-go/listers/runtime/v1alpha1"
 	runtimev1alpha1 "github.com/volcano-sh/agentcube/pkg/apis/runtime/v1alpha1"
 )
 
@@ -50,6 +51,24 @@ var SandboxNodeGVR = schema.GroupVersionResource{
 type SandboxNodeLister interface {
 	List() ([]*runtimev1alpha1.SandboxNode, error)
 	Get(name string) (*runtimev1alpha1.SandboxNode, error)
+}
+
+type typedSandboxNodeLister struct {
+	lister cubelisters.SandboxNodeLister
+}
+
+func (l *typedSandboxNodeLister) List() ([]*runtimev1alpha1.SandboxNode, error) {
+	if l == nil || l.lister == nil {
+		return nil, nil
+	}
+	return l.lister.List(labels.Everything())
+}
+
+func (l *typedSandboxNodeLister) Get(name string) (*runtimev1alpha1.SandboxNode, error) {
+	if l == nil || l.lister == nil {
+		return nil, apierrors.NewNotFound(SandboxNodeGVR.GroupResource(), name)
+	}
+	return l.lister.Get(name)
 }
 
 type dynamicSandboxNodeLister struct {

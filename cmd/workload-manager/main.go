@@ -62,7 +62,7 @@ func main() {
 		enableAuth              = flag.Bool("enable-auth", false, "Enable authorization")
 		enableVMPool            = flag.Bool("enable-vm-pool", false, "Enable SandboxNode informer for VM-pool scheduling")
 		sandboxManagerNodePort  = flag.Int("sandbox-manager-node-port", 30090, "NodePort of node-local sandbox-manager HTTP API")
-		sandboxProxyPort        = flag.Int("sandbox-proxy-port", 8080, "Port of node-local sandbox-proxy")
+		sandboxProxyPort        = flag.Int("sandbox-proxy-port", 10443, "Port of node-local sandbox-proxy")
 		sandboxNodeStaleTimeout = flag.Duration("sandbox-node-stale-timeout", 60*time.Second, "Maximum age of SandboxNode.status.lastReportedAt")
 		defaultNamespace        = flag.String("default-namespace", "default", "Default namespace for single-tenant E2B sandboxes")
 	)

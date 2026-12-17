@@ -61,7 +61,7 @@ func (s *Server) handleE2BSandboxCreate(c *gin.Context) {
 		return
 	}
 
-	if ci.Spec.SandboxPoolName == runtimev1alpha1.SandboxPoolNameDefault {
+	if ci.Spec.SandboxPoolName == runtimev1alpha1.DefaultSandboxPoolName {
 		sb, err := s.createVMPoolSandbox(c.Request.Context(), ci, vmCreateOptions{
 			TemplateID:           req.TemplateID,
 			OwnerID:              types.E2BDefaultOwnerID,

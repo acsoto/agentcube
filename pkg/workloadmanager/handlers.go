@@ -175,7 +175,7 @@ func (s *Server) handleSandboxCreate(c *gin.Context, kind string) {
 
 	if kind == types.CodeInterpreterKind && s.informers != nil && s.informers.CodeInterpreterLister != nil {
 		if ci, getErr := s.informers.CodeInterpreterLister.CodeInterpreters(sandboxReq.Namespace).Get(sandboxReq.Name); getErr == nil && ci.Spec.SandboxPoolName != "" {
-			if ci.Spec.SandboxPoolName != runtimev1alpha1.SandboxPoolNameDefault {
+			if ci.Spec.SandboxPoolName != runtimev1alpha1.DefaultSandboxPoolName {
 				respondError(c, http.StatusBadRequest, fmt.Sprintf("unsupported sandboxPoolName %q", ci.Spec.SandboxPoolName))
 				return
 			}

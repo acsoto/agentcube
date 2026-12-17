@@ -162,6 +162,11 @@ func (s *Server) concurrencyLimitMiddleware() gin.HandlerFunc {
 func (s *Server) setupRoutes() {
 	s.engine = gin.New()
 
+	// Built-in E2B data-plane host routing (<port>-<sandboxID>.*)
+	if s.e2bHandler != nil && s.oidcValidator == nil {
+		s.engine.Use(s.e2bHandler.DataPlaneMiddleware(s.httpTransport))
+	}
+
 	// Health check endpoints (no authentication required, no concurrency limit)
 	s.engine.GET("/health/live", s.handleHealthLive)
 	s.engine.GET("/health/ready", s.handleHealthReady)

@@ -38,7 +38,7 @@ import (
 )
 
 const (
-	defaultSandboxProxyPort = 8080
+	defaultSandboxProxyPort = 10443
 	vmCreationDeadline      = 2 * time.Minute
 	vmDeleteRetryBackoff    = 30 * time.Second
 	defaultVMPoolCPUs       = 1.0

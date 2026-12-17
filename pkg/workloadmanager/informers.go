@@ -75,16 +75,15 @@ func NewInformers(k8sClient *K8sClient) *Informers {
 	}
 }
 
-// EnableSandboxNodeInformer attaches a cluster-scoped dynamic informer for
+// EnableSandboxNodeInformer attaches the typed cluster-scoped informer for
 // SandboxNode resources used by VM-pool scheduling and deletion UID checks.
 func (ifm *Informers) EnableSandboxNodeInformer(k8sClient *K8sClient) {
-	if k8sClient == nil || k8sClient.dynamicInformer == nil {
+	if k8sClient == nil || k8sClient.cubeInformerFactory == nil {
 		return
 	}
-	snInformer := k8sClient.dynamicInformer.ForResource(SandboxNodeGVR)
+	snInformer := k8sClient.cubeInformerFactory.Runtime().V1alpha1().SandboxNodes()
 	ifm.SandboxNodeInformer = snInformer.Informer()
-	ifm.SandboxNodeLister = &dynamicSandboxNodeLister{lister: snInformer.Lister()}
-	ifm.dynamicInformerFactory = k8sClient.dynamicInformer
+	ifm.SandboxNodeLister = &typedSandboxNodeLister{lister: snInformer.Lister()}
 }
 
 func (ifm *Informers) RunAndWaitForCacheSync(ctx context.Context) error {

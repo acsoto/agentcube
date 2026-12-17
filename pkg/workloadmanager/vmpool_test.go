@@ -287,7 +287,7 @@ func TestE2BVMPoolLifecycle_CreateFailoverTTLAndDelete(t *testing.T) {
 			Namespace: "default",
 		},
 		Spec: runtimev1alpha1.CodeInterpreterSpec{
-			SandboxPoolName:    runtimev1alpha1.SandboxPoolNameDefault,
+			SandboxPoolName:    runtimev1alpha1.DefaultSandboxPoolName,
 			SessionTimeout:     &metav1.Duration{Duration: 10 * time.Minute},
 			MaxSessionDuration: &metav1.Duration{Duration: 1 * time.Hour},
 			Template: &runtimev1alpha1.CodeInterpreterSandboxTemplate{
@@ -398,7 +398,7 @@ func TestVMPoolCreate_UnknownErrorDoesNotSwitchNodeAndMarksDeleting(t *testing.T
 	ci := &runtimev1alpha1.CodeInterpreter{
 		ObjectMeta: metav1.ObjectMeta{Name: "e2b-vm", Namespace: "default"},
 		Spec: runtimev1alpha1.CodeInterpreterSpec{
-			SandboxPoolName: runtimev1alpha1.SandboxPoolNameDefault,
+			SandboxPoolName: runtimev1alpha1.DefaultSandboxPoolName,
 			Template:        &runtimev1alpha1.CodeInterpreterSandboxTemplate{Image: "img:1"},
 		},
 	}

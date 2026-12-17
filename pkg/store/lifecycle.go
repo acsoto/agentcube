@@ -130,3 +130,23 @@ func parseBeginDeleteResult(res string) (*types.SandboxInfo, error) {
 		return nil, fmt.Errorf("BeginSandboxDeletion: unexpected script result %q", res)
 	}
 }
+
+// deleteSandboxLua atomically deletes the session key and removes the sessionID
+// from session:expiry, session:idle_expiry, and (if ownerId is present) owner:{id}:sessions.
+const deleteSandboxLua = `
+local raw = redis.call("GET", KEYS[1])
+local ownerKey = nil
+if raw then
+	local ok, obj = pcall(cjson.decode, raw)
+	if ok and obj and obj["ownerId"] and obj["ownerId"] ~= "" then
+		ownerKey = "owner:" .. obj["ownerId"] .. ":sessions"
+	end
+end
+redis.call("DEL", KEYS[1])
+redis.call("ZREM", KEYS[2], ARGV[1])
+redis.call("ZREM", KEYS[3], ARGV[1])
+if ownerKey then
+	redis.call("SREM", ownerKey, ARGV[1])
+end
+return 1
+`

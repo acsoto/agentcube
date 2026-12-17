@@ -148,6 +148,7 @@ var (
 	rebindCreatingScript       = redisv9.NewScript(rebindCreatingSandboxLua)
 	activateSandboxScript      = redisv9.NewScript(activateSandboxLua)
 	beginSandboxDeletionScript = redisv9.NewScript(beginSandboxDeletionLua)
+	deleteSandboxScript        = redisv9.NewScript(deleteSandboxLua)
 )
 
 func (rs *redisStore) StoreSandbox(ctx context.Context, sandboxRedis *types.SandboxInfo) error {
@@ -320,28 +321,13 @@ func (rs *redisStore) UpdateSandbox(ctx context.Context, sandboxRedis *types.San
 }
 
 func (rs *redisStore) DeleteSandboxBySessionID(ctx context.Context, sessionID string) error {
-	sessionKey := rs.sessionKey(sessionID)
-
-	var ownerID string
-	existing, err := rs.GetSandboxBySessionID(ctx, sessionID)
-	if err != nil {
-		if !errors.Is(err, ErrNotFound) {
-			return fmt.Errorf("DeleteSandboxBySessionID: lookup session %s: %w", sessionID, err)
-		}
-	} else if existing != nil {
-		ownerID = existing.OwnerID
-	}
-
-	pipe := rs.cli.Pipeline()
-	pipe.Del(ctx, sessionKey)
-	pipe.ZRem(ctx, rs.expiryIndexKey, sessionID)
-	pipe.ZRem(ctx, rs.idleExpiryIndexKey, sessionID)
-	if ownerID != "" {
-		pipe.SRem(ctx, ownerSessionsKey(ownerID), sessionID)
-	}
-
-	if _, err := pipe.Exec(ctx); err != nil {
-		return fmt.Errorf("DeleteSandboxBySessionID: pipeline EXEC: %w", err)
+	if _, err := deleteSandboxScript.Run(
+		ctx,
+		rs.cli,
+		[]string{rs.sessionKey(sessionID), rs.expiryIndexKey, rs.idleExpiryIndexKey},
+		sessionID,
+	).Int64(); err != nil {
+		return fmt.Errorf("DeleteSandboxBySessionID: script exec failed for session %s: %w", sessionID, err)
 	}
 	return nil
 }

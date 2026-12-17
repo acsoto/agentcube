@@ -31,8 +31,9 @@ import (
 )
 
 const (
-	defaultSandboxManagerNodePort = 30090
-	defaultSandboxManagerTimeout  = 2 * time.Minute
+	defaultSandboxManagerNodePort       = 30090
+	defaultSandboxManagerCreateTimeout  = 2 * time.Minute
+	defaultSandboxManagerDeleteTimeout  = 15 * time.Second
 )
 
 // SandboxManagerCreateRequest matches POST /v1/sandboxes on sandbox-manager.
@@ -81,8 +82,9 @@ type SandboxManagerClient interface {
 }
 
 type httpSandboxManagerClient struct {
-	nodePort   int
-	httpClient *http.Client
+	nodePort     int
+	createClient *http.Client
+	deleteClient *http.Client
 }
 
 func newHTTPSandboxManagerClient(nodePort int) SandboxManagerClient {
@@ -91,8 +93,11 @@ func newHTTPSandboxManagerClient(nodePort int) SandboxManagerClient {
 	}
 	return &httpSandboxManagerClient{
 		nodePort: nodePort,
-		httpClient: &http.Client{
-			Timeout: defaultSandboxManagerTimeout,
+		createClient: &http.Client{
+			Timeout: defaultSandboxManagerCreateTimeout,
+		},
+		deleteClient: &http.Client{
+			Timeout: defaultSandboxManagerDeleteTimeout,
 		},
 	}
 }
@@ -113,7 +118,7 @@ func (c *httpSandboxManagerClient) CreateSandbox(ctx context.Context, nodeIP str
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.httpClient.Do(httpReq)
+	resp, err := c.createClient.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("call sandbox-manager create on %s: %w", nodeIP, err)
 	}
@@ -135,8 +140,14 @@ func (c *httpSandboxManagerClient) CreateSandbox(ctx context.Context, nodeIP str
 	if err := json.Unmarshal(respBody, &out); err != nil {
 		return nil, fmt.Errorf("unmarshal sandbox-manager create response: %w", err)
 	}
+	if out.Status != sandboxStatusReady {
+		return nil, fmt.Errorf("sandbox-manager returned unexpected status %q for %s", out.Status, req.SandboxID)
+	}
+	if req.SandboxID != "" && out.SandboxID != req.SandboxID {
+		return nil, fmt.Errorf("sandbox-manager returned mismatched sandboxId %q (want %q)", out.SandboxID, req.SandboxID)
+	}
 	if out.Entrypoint == "" {
-		out.Entrypoint = nodeIP
+		return nil, fmt.Errorf("sandbox-manager returned empty entrypoint for %s", req.SandboxID)
 	}
 	return &out, nil
 }
@@ -148,7 +159,7 @@ func (c *httpSandboxManagerClient) DeleteSandbox(ctx context.Context, nodeIP str
 		return fmt.Errorf("build sandbox-manager delete request: %w", err)
 	}
 
-	resp, err := c.httpClient.Do(httpReq)
+	resp, err := c.deleteClient.Do(httpReq)
 	if err != nil {
 		return fmt.Errorf("call sandbox-manager delete on %s: %w", nodeIP, err)
 	}

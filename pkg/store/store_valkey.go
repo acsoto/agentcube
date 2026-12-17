@@ -171,6 +171,7 @@ var (
 	rebindValkeyCreatingScript       = valkey.NewLuaScript(rebindCreatingSandboxLua)
 	activateValkeySandboxScript      = valkey.NewLuaScript(activateSandboxLua)
 	beginValkeySandboxDeletionScript = valkey.NewLuaScript(beginSandboxDeletionLua)
+	deleteValkeySandboxScript        = valkey.NewLuaScript(deleteSandboxLua)
 )
 
 // StoreSandbox store sandbox into storage
@@ -346,30 +347,13 @@ func (vs *valkeyStore) UpdateSandbox(ctx context.Context, sandboxStore *types.Sa
 
 // DeleteSandboxBySessionID delete sandbox by session ID
 func (vs *valkeyStore) DeleteSandboxBySessionID(ctx context.Context, sessionID string) error {
-	sessionKey := vs.sessionKey(sessionID)
-
-	var ownerID string
-	existing, err := vs.GetSandboxBySessionID(ctx, sessionID)
-	if err != nil {
-		if !errors.Is(err, ErrNotFound) {
-			return fmt.Errorf("DeleteSandboxBySessionID: lookup session %s: %w", sessionID, err)
-		}
-	} else if existing != nil {
-		ownerID = existing.OwnerID
-	}
-
-	commands := make(valkey.Commands, 0, 4)
-	commands = append(commands, vs.cli.B().Del().Key(sessionKey).Build())
-	commands = append(commands, vs.cli.B().Zrem().Key(vs.expiryIndexKey).Member(sessionID).Build())
-	commands = append(commands, vs.cli.B().Zrem().Key(vs.idleExpiryIndexKey).Member(sessionID).Build())
-	if ownerID != "" {
-		commands = append(commands, vs.cli.B().Srem().Key(ownerSessionsKey(ownerID)).Member(sessionID).Build())
-	}
-
-	for i, resp := range vs.cli.DoMulti(ctx, commands...) {
-		if err := resp.Error(); err != nil {
-			return fmt.Errorf("DeleteSandboxBySessionID: DoMulti failed: %w, command index: %v", err, i)
-		}
+	if _, err := deleteValkeySandboxScript.Exec(
+		ctx,
+		vs.cli,
+		[]string{vs.sessionKey(sessionID), vs.expiryIndexKey, vs.idleExpiryIndexKey},
+		[]string{sessionID},
+	).AsInt64(); err != nil {
+		return fmt.Errorf("DeleteSandboxBySessionID: script exec failed for session %s: %w", sessionID, err)
 	}
 	return nil
 }

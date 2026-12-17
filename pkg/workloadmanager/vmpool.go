@@ -302,6 +302,11 @@ func (s *Server) createVMPoolSandbox(ctx context.Context, ci *runtimev1alpha1.Co
 	}
 
 	activateNow := time.Now().UTC()
+	maxExpiresAt := now.Add(spec.maxDuration)
+	expiresAt := activateNow.Add(spec.ttl)
+	if expiresAt.After(maxExpiresAt) {
+		expiresAt = maxExpiresAt
+	}
 	runningInfo := &types.SandboxInfo{
 		Kind:             types.SandboxKind,
 		WorkloadKind:     types.CodeInterpreterKind,
@@ -322,8 +327,8 @@ func (s *Server) createVMPoolSandbox(ctx context.Context, ci *runtimev1alpha1.Co
 			},
 		},
 		CreatedAt:      now,
-		ExpiresAt:      now.Add(spec.ttl),
-		MaxExpiresAt:   now.Add(spec.maxDuration),
+		ExpiresAt:      expiresAt,
+		MaxExpiresAt:   maxExpiresAt,
 		IdleTimeout:    metav1.Duration{Duration: spec.idleTimeout},
 		Status:         types.SandboxStatusRunning,
 		Backend:        types.SandboxBackendVMPool,
@@ -383,39 +388,49 @@ func deleteVMSandbox(
 		return fmt.Errorf("begin vm sandbox deletion for %s: %w", sandbox.SessionID, err)
 	}
 
-	// Verify SandboxNode still exists with the same UID before calling DELETE
-	// so we never issue DELETE against a recreated node sharing the same name/IP.
+	// Fail-closed UID verification: require a live SandboxNodeLister and bound
+	// NodeName + SandboxNodeUID before issuing node DELETE so misconfigured
+	// replicas or partial records never send DELETE to a recreated node.
+	if nodeLister == nil {
+		return fmt.Errorf("sandbox node lister unavailable; deferring vm sandbox %s deletion", delInfo.SessionID)
+	}
+	if delInfo.NodeName == "" || delInfo.SandboxNodeUID == "" {
+		return fmt.Errorf("vm sandbox %s missing node binding (nodeName=%q, uid=%q); deferring deletion",
+			delInfo.SessionID, delInfo.NodeName, delInfo.SandboxNodeUID)
+	}
+
 	shouldCallNode := true
-	if nodeLister != nil && delInfo.NodeName != "" {
-		sn, getErr := nodeLister.Get(delInfo.NodeName)
-		if getErr != nil {
-			if apierrors.IsNotFound(getErr) {
-				klog.Infof("SandboxNode %s no longer exists; skipping node DELETE for session %s", delInfo.NodeName, delInfo.SessionID)
-				shouldCallNode = false
-			} else {
-				return fmt.Errorf("lookup SandboxNode %s for session %s: %w", delInfo.NodeName, delInfo.SessionID, getErr)
-			}
-		} else if delInfo.SandboxNodeUID != "" && string(sn.UID) != delInfo.SandboxNodeUID {
-			klog.Infof("SandboxNode %s UID changed (%s -> %s); skipping node DELETE for session %s",
-				delInfo.NodeName, delInfo.SandboxNodeUID, sn.UID, delInfo.SessionID)
+	targetNodeIP := delInfo.NodeIP
+	sn, getErr := nodeLister.Get(delInfo.NodeName)
+	if getErr != nil {
+		if apierrors.IsNotFound(getErr) {
+			klog.Infof("SandboxNode %s no longer exists; skipping node DELETE for session %s", delInfo.NodeName, delInfo.SessionID)
 			shouldCallNode = false
+		} else {
+			return fmt.Errorf("lookup SandboxNode %s for session %s: %w", delInfo.NodeName, delInfo.SessionID, getErr)
 		}
+	} else if string(sn.UID) != delInfo.SandboxNodeUID {
+		klog.Infof("SandboxNode %s UID changed (%s -> %s); skipping node DELETE for session %s",
+			delInfo.NodeName, delInfo.SandboxNodeUID, sn.UID, delInfo.SessionID)
+		shouldCallNode = false
+	} else if sn.Status.NodeIP != "" {
+		targetNodeIP = sn.Status.NodeIP
 	}
 
 	if shouldCallNode {
 		if smClient == nil {
 			return fmt.Errorf("sandbox-manager client is not configured for vm sandbox %s", delInfo.SessionID)
 		}
-		if delInfo.NodeIP == "" {
+		if targetNodeIP == "" {
 			return fmt.Errorf("vm sandbox %s has empty nodeIP", delInfo.SessionID)
 		}
 		sandboxID := delInfo.SandboxID
 		if sandboxID == "" {
 			sandboxID = delInfo.SessionID
 		}
-		if err := smClient.DeleteSandbox(ctx, delInfo.NodeIP, sandboxID); err != nil {
+		if err := smClient.DeleteSandbox(ctx, targetNodeIP, sandboxID); err != nil {
 			// Leave deleting record in Redis; session:expiry was already advanced to RetryAt.
-			return fmt.Errorf("delete vm sandbox %s on node %s (%s): %w", sandboxID, delInfo.NodeName, delInfo.NodeIP, err)
+			return fmt.Errorf("delete vm sandbox %s on node %s (%s): %w", sandboxID, delInfo.NodeName, targetNodeIP, err)
 		}
 	}
 

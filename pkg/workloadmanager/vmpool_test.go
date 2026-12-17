@@ -464,6 +464,31 @@ func TestDeleteVMSandbox_SkipsNodeDeleteWhenUIDChanged(t *testing.T) {
 	assert.ErrorIs(t, getErr, store.ErrNotFound)
 }
 
+func TestDeleteVMSandbox_FailsClosedWhenNodeListerMissing(t *testing.T) {
+	now := time.Now().UTC()
+	memStore := newVMMemStore()
+	sb := &types.SandboxInfo{
+		SessionID:      "sess-nolister",
+		SandboxID:      "sess-nolister",
+		Status:         types.SandboxStatusRunning,
+		Backend:        types.SandboxBackendVMPool,
+		NodeName:       "node-1",
+		NodeIP:         "10.0.0.1",
+		SandboxNodeUID: "uid-1",
+		CreatedAt:      now.Add(-10 * time.Minute),
+		ExpiresAt:      now.Add(-1 * time.Minute),
+	}
+	require.NoError(t, memStore.StoreSandbox(context.Background(), sb))
+
+	smClient := &fakeSMClient{}
+	err := deleteVMSandbox(context.Background(), memStore, nil, smClient, sb, true)
+	require.Error(t, err)
+	assert.Empty(t, smClient.deleteCalls, "must not call node DELETE without SandboxNodeLister")
+	got, getErr := memStore.GetSandboxBySessionID(context.Background(), "sess-nolister")
+	require.NoError(t, getErr)
+	assert.Equal(t, types.SandboxStatusDeleting, got.Status)
+}
+
 func TestHTTPEnvdClient_RetriesOnProxySyncWindow(t *testing.T) {
 	attempts := 0
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

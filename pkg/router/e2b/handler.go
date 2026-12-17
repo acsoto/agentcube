@@ -19,6 +19,7 @@ package e2b
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -192,7 +193,7 @@ func (h *Handler) handleGetSandbox(c *gin.Context) {
 		return
 	}
 
-	if sb == nil || !sb.IsVisible(h.now()) {
+	if !isVisibleE2BSandbox(sb, h.now()) {
 		respondError(c, http.StatusNotFound, "sandbox not found")
 		return
 	}
@@ -316,11 +317,9 @@ func (h *Handler) handleConnectSandbox(c *gin.Context) {
 
 	sandboxID := c.Param("sandboxID")
 	var req TimeoutRequest
-	if c.Request.ContentLength > 0 {
-		if err := c.ShouldBindJSON(&req); err != nil {
-			respondError(c, http.StatusBadRequest, "invalid request body")
-			return
-		}
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		respondError(c, http.StatusBadRequest, "invalid request body")
+		return
 	}
 	timeout := defaultConnectTimeoutSec
 	if req.Timeout != nil {
@@ -350,7 +349,7 @@ func (h *Handler) handleConnectSandbox(c *gin.Context) {
 		respondError(c, http.StatusInternalServerError, "internal server error")
 		return
 	}
-	if sb == nil || !sb.IsVisible(h.now()) {
+	if !isVisibleE2BSandbox(sb, h.now()) {
 		respondError(c, http.StatusNotFound, "sandbox not found")
 		return
 	}
@@ -439,9 +438,23 @@ func parseMetadataFilter(raw string) (map[string]string, error) {
 	return out, nil
 }
 
+func isVisibleE2BSandbox(sb *types.SandboxInfo, now time.Time) bool {
+	if !sb.IsVisible(now) {
+		return false
+	}
+	if sb.WorkloadKind != "" && sb.WorkloadKind != types.CodeInterpreterKind {
+		return false
+	}
+	if sb.OwnerID != "" && sb.OwnerID != types.E2BDefaultOwnerID {
+		return false
+	}
+	return true
+}
+
 func matchesMetadata(actual, filter map[string]string) bool {
 	for k, v := range filter {
-		if actual[k] != v {
+		val, exists := actual[k]
+		if !exists || val != v {
 			return false
 		}
 	}

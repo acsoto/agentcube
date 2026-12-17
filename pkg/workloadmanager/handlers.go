@@ -166,6 +166,13 @@ func (s *Server) handleSandboxCreate(c *gin.Context, kind string) {
 		return
 	}
 
+	if kind == types.AgentRuntimeKind && s.informers != nil && s.informers.AgentRuntimeLister != nil {
+		if ar, getErr := s.informers.AgentRuntimeLister.AgentRuntimes(sandboxReq.Namespace).Get(sandboxReq.Name); getErr == nil && ar.Spec.SandboxPoolName != "" {
+			respondError(c, http.StatusBadRequest, fmt.Sprintf("sandboxPoolName %q is not supported for AgentRuntime", ar.Spec.SandboxPoolName))
+			return
+		}
+	}
+
 	if kind == types.CodeInterpreterKind && s.informers != nil && s.informers.CodeInterpreterLister != nil {
 		if ci, getErr := s.informers.CodeInterpreterLister.CodeInterpreters(sandboxReq.Namespace).Get(sandboxReq.Name); getErr == nil && ci.Spec.SandboxPoolName != "" {
 			if ci.Spec.SandboxPoolName != runtimev1alpha1.SandboxPoolNameDefault {
@@ -532,18 +539,32 @@ func (s *Server) markSandboxAsReady(ctx context.Context, storeCacheInfo *types.S
 func (s *Server) rollbackSandboxCreation(dynamicClient dynamic.Interface, sandbox *sandboxv1beta1.Sandbox, sandboxClaim *extensionsv1beta1.SandboxClaim, sessionID string) {
 	ctxTimeout, cancel := context.WithTimeout(context.Background(), storeCleanupTimeout)
 	defer cancel()
+	var k8sErr error
 	if sandboxClaim != nil {
-		if err := deleteSandboxClaim(ctxTimeout, dynamicClient, sandboxClaim.Namespace, sandboxClaim.Name); err != nil {
-			klog.Infof("sandbox claim %s/%s rollback failed: %v", sandboxClaim.Namespace, sandboxClaim.Name, err)
+		k8sErr = deleteSandboxClaim(ctxTimeout, dynamicClient, sandboxClaim.Namespace, sandboxClaim.Name)
+		if k8sErr != nil {
+			klog.Infof("sandbox claim %s/%s rollback failed: %v", sandboxClaim.Namespace, sandboxClaim.Name, k8sErr)
 		} else {
 			klog.Infof("sandbox claim %s/%s rollback succeeded", sandboxClaim.Namespace, sandboxClaim.Name)
 		}
 	} else {
-		if err := deleteSandbox(ctxTimeout, dynamicClient, sandbox.Namespace, sandbox.Name); err != nil {
-			klog.Infof("sandbox %s/%s rollback failed: %v", sandbox.Namespace, sandbox.Name, err)
+		k8sErr = deleteSandbox(ctxTimeout, dynamicClient, sandbox.Namespace, sandbox.Name)
+		if k8sErr != nil {
+			klog.Infof("sandbox %s/%s rollback failed: %v", sandbox.Namespace, sandbox.Name, k8sErr)
 		} else {
 			klog.Infof("sandbox %s/%s rollback succeeded", sandbox.Namespace, sandbox.Name)
 		}
+	}
+	if k8sErr != nil && !apierrors.IsNotFound(k8sErr) {
+		// Keep store record in deleting state so GC can retry cleaning up the K8s resource.
+		now := time.Now().UTC()
+		if _, err := s.storeClient.BeginSandboxDeletion(ctxTimeout, sessionID, store.BeginDeleteOptions{
+			Now:     now,
+			RetryAt: now.Add(vmDeleteRetryBackoff),
+		}); err != nil && !errors.Is(err, store.ErrNotFound) {
+			klog.Warningf("sandbox %s/%s mark deleting after rollback failure failed: %v", sandbox.Namespace, sandbox.Name, err)
+		}
+		return
 	}
 	if delErr := s.storeClient.DeleteSandboxBySessionID(ctxTimeout, sessionID); delErr != nil {
 		klog.Infof("sandbox %s/%s store placeholder cleanup failed: %v", sandbox.Namespace, sandbox.Name, delErr)

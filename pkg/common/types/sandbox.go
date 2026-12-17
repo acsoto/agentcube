@@ -76,12 +76,14 @@ type SandboxInfo struct {
 }
 
 // IsVisible reports whether the sandbox is in a client-visible active state
-// (i.e. neither creating nor deleting) and has not expired as of now.
+// (running, ready, or legacy empty status) and has not expired as of now.
 func (s *SandboxInfo) IsVisible(now time.Time) bool {
 	if s == nil {
 		return false
 	}
-	if s.Status == SandboxStatusCreating || s.Status == SandboxStatusDeleting {
+	switch s.Status {
+	case SandboxStatusRunning, SandboxStatusReady, "":
+	default:
 		return false
 	}
 	return s.ExpiresAt.After(now)

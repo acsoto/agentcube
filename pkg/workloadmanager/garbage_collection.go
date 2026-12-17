@@ -18,6 +18,7 @@ package workloadmanager
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	utilerrors "k8s.io/apimachinery/pkg/util/errors"
@@ -98,6 +99,19 @@ func (gc *garbageCollector) once() {
 			} else {
 				klog.Infof("garbage collector vm sandbox session %s deleted", gcSandbox.SessionID)
 			}
+			continue
+		}
+		// Atomically re-verify expiry/idle deadline and mark deleting so a
+		// concurrently renewed Pod session cannot be deleted from a stale scan.
+		if _, err := gc.storeClient.BeginSandboxDeletion(ctx, gcSandbox.SessionID, store.BeginDeleteOptions{
+			Now:           now,
+			RetryAt:       now.Add(vmDeleteRetryBackoff),
+			OnlyIfExpired: true,
+		}); err != nil {
+			if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrConflict) {
+				continue
+			}
+			errs = append(errs, err)
 			continue
 		}
 		if gcSandbox.Kind == types.SandboxClaimsKind {

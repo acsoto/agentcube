@@ -222,7 +222,7 @@ func TestHandler_CreateTimeoutConnectDeleteAndList(t *testing.T) {
 	}
 	engine := newTestEngine(st, wm, now)
 
-	// POST /v2/sandboxes with idle-timeout metadata
+	// POST /v2/sandboxes and v1 alias POST /sandboxes with idle-timeout metadata
 	timeout := int64(300)
 	createBody, _ := json.Marshal(CreateSandboxRequest{
 		TemplateID: "e2b-vm",
@@ -230,40 +230,46 @@ func TestHandler_CreateTimeoutConnectDeleteAndList(t *testing.T) {
 		EnvVars:    map[string]string{"K": "V"},
 		Metadata:   map[string]string{idleTimeoutMetadataKey: "2m"},
 	})
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v2/sandboxes", bytes.NewReader(createBody)))
-	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
-	var created SandboxDetail
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
-	assert.Equal(t, "sb-new", created.SandboxID)
-	assert.Equal(t, "tok-new", created.EnvdAccessToken)
+	for _, path := range []string{"/v2/sandboxes", "/sandboxes"} {
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(createBody)))
+		require.Equal(t, http.StatusCreated, w.Code, "path=%s body=%s", path, w.Body.String())
+		var created SandboxDetail
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+		assert.Equal(t, "sb-new", created.SandboxID)
+		assert.Equal(t, "tok-new", created.EnvdAccessToken)
+	}
 
-	// GET /v2/sandboxes with metadata filter
-	w = httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v2/sandboxes?metadata=env%3Dprod", nil))
-	require.Equal(t, http.StatusOK, w.Code)
-	var listed []SandboxDetail
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
-	require.Len(t, listed, 1)
-	assert.Equal(t, "sb-1", listed[0].SandboxID)
+	// GET /v2/sandboxes and v1 alias GET /sandboxes with metadata filter
+	for _, path := range []string{"/v2/sandboxes?metadata=env%3Dprod", "/sandboxes?metadata=env%3Dprod"} {
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		var listed []SandboxDetail
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &listed))
+		require.Len(t, listed, 1)
+		assert.Equal(t, "sb-1", listed[0].SandboxID)
+	}
 
 	// POST /sandboxes/sb-1/timeout
-	w = httptest.NewRecorder()
+	w := httptest.NewRecorder()
 	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/sandboxes/sb-1/timeout", bytes.NewReader([]byte(`{"timeout":600}`))))
 	require.Equal(t, http.StatusNoContent, w.Code)
 	require.NotNil(t, lastTTLReq)
 	assert.Equal(t, "set", lastTTLReq.Mode)
 	assert.Equal(t, int64(600), lastTTLReq.TTL)
 
-	// POST /v2/sandboxes/sb-1/connect (default 300s)
-	w = httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v2/sandboxes/sb-1/connect", nil))
-	require.Equal(t, http.StatusOK, w.Code)
-	assert.Equal(t, "extend", lastTTLReq.Mode)
-	assert.Equal(t, int64(300), lastTTLReq.TTL)
-	var connected SandboxDetail
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &connected))
-	assert.Equal(t, now.Add(10*time.Minute), connected.EndAt)
+	// POST /v2/sandboxes/sb-1/connect and v1 alias POST /sandboxes/sb-1/connect (default 300s)
+	for _, path := range []string{"/v2/sandboxes/sb-1/connect", "/sandboxes/sb-1/connect"} {
+		w = httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "extend", lastTTLReq.Mode)
+		assert.Equal(t, int64(300), lastTTLReq.TTL)
+		var connected SandboxDetail
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &connected))
+		assert.Equal(t, now.Add(10*time.Minute), connected.EndAt)
+	}
 
 	// DELETE /sandboxes/sb-1
 	w = httptest.NewRecorder()

@@ -107,9 +107,12 @@ func (h *Handler) RegisterRoutes(engine *gin.Engine) {
 
 	sandboxes := engine.Group("/sandboxes")
 	sandboxes.Use(gin.Logger(), gin.Recovery())
+	sandboxes.POST("", h.handleCreateSandbox)
+	sandboxes.GET("", h.handleListSandboxes)
 	sandboxes.GET("/:sandboxID", h.handleGetSandbox)
 	sandboxes.DELETE("/:sandboxID", h.handleDeleteSandbox)
 	sandboxes.POST("/:sandboxID/timeout", h.handleTimeoutSandbox)
+	sandboxes.POST("/:sandboxID/connect", h.handleConnectSandbox)
 
 	v2Sandboxes := engine.Group("/v2/sandboxes")
 	v2Sandboxes.Use(gin.Logger(), gin.Recovery())

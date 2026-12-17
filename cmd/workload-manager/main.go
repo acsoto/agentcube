@@ -25,6 +25,7 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -112,7 +113,7 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}
 
-	if err := setupControllers(mgr, sandboxReconciler, codeInterpreterReconciler); err != nil {
+	if err := setupControllers(mgr, sandboxReconciler, codeInterpreterReconciler, *enableVMPool); err != nil {
 		fmt.Fprintf(os.Stderr, "unable to setup controllers: %v\n", err)
 		os.Exit(1)
 	}
@@ -194,12 +195,17 @@ func main() {
 	klog.Info("Server stopped")
 }
 
-func setupControllers(mgr ctrl.Manager, sandboxReconciler *workloadmanager.SandboxReconciler, codeInterpreterReconciler *workloadmanager.CodeInterpreterReconciler) error {
-	// Setup Sandbox controller
-	if err := ctrl.NewControllerManagedBy(mgr).
-		For(&sandboxv1beta1.Sandbox{}).
-		Complete(sandboxReconciler); err != nil {
-		return fmt.Errorf("unable to create sandbox controller: %w", err)
+func setupControllers(mgr ctrl.Manager, sandboxReconciler *workloadmanager.SandboxReconciler, codeInterpreterReconciler *workloadmanager.CodeInterpreterReconciler, enableVMPool bool) error {
+	// Setup Sandbox controller (skip when VM pool is enabled and agent-sandbox CRD is not installed)
+	_, mapErr := mgr.GetRESTMapper().RESTMapping(sandboxv1beta1.GroupVersion.WithKind("Sandbox").GroupKind(), sandboxv1beta1.GroupVersion.Version)
+	if mapErr != nil && meta.IsNoMatchError(mapErr) && enableVMPool {
+		klog.Warning("agent-sandbox Sandbox CRD not found; skipping SandboxReconciler (VM-pool-only mode)")
+	} else {
+		if err := ctrl.NewControllerManagedBy(mgr).
+			For(&sandboxv1beta1.Sandbox{}).
+			Complete(sandboxReconciler); err != nil {
+			return fmt.Errorf("unable to create sandbox controller: %w", err)
+		}
 	}
 
 	// Setup CodeInterpreter controller.

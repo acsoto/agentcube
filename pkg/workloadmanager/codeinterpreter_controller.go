@@ -62,32 +62,35 @@ func (r *CodeInterpreterReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return ctrl.Result{}, err
 	}
 
-	// Manage SandboxTemplate and SandboxWarmPool if configured
-	if codeInterpreter.Spec.WarmPoolSize != nil && *codeInterpreter.Spec.WarmPoolSize > 0 {
-		// Ensure SandboxTemplate exists (required for SandboxWarmPool)
-		result, err := r.ensureSandboxTemplate(ctx, codeInterpreter)
-		if err != nil {
-			logger.Error(err, "failed to ensure SandboxTemplate")
-			return ctrl.Result{}, err
-		}
-		if result.RequeueAfter > 0 {
-			return result, nil
-		}
-		// Ensure SandboxWarmPool exists
-		if err := r.ensureSandboxWarmPool(ctx, codeInterpreter); err != nil {
-			logger.Error(err, "failed to ensure SandboxWarmPool")
-			return ctrl.Result{}, err
-		}
-	} else {
-		// Delete SandboxWarmPool if WarmPoolSize is 0 or nil
-		if err := r.deleteSandboxWarmPool(ctx, codeInterpreter); err != nil {
-			logger.Error(err, "failed to delete SandboxWarmPool")
-			return ctrl.Result{}, err
-		}
-		// Delete SandboxTemplate if WarmPoolSize is 0 or nil
-		if err := r.deleteSandboxTemplate(ctx, codeInterpreter); err != nil {
-			logger.Error(err, "failed to delete SandboxTemplate")
-			return ctrl.Result{}, err
+	// VM-pool CodeInterpreters do not use agent-sandbox SandboxTemplate/SandboxWarmPool.
+	if codeInterpreter.Spec.SandboxPoolName == "" {
+		// Manage SandboxTemplate and SandboxWarmPool if configured
+		if codeInterpreter.Spec.WarmPoolSize != nil && *codeInterpreter.Spec.WarmPoolSize > 0 {
+			// Ensure SandboxTemplate exists (required for SandboxWarmPool)
+			result, err := r.ensureSandboxTemplate(ctx, codeInterpreter)
+			if err != nil {
+				logger.Error(err, "failed to ensure SandboxTemplate")
+				return ctrl.Result{}, err
+			}
+			if result.RequeueAfter > 0 {
+				return result, nil
+			}
+			// Ensure SandboxWarmPool exists
+			if err := r.ensureSandboxWarmPool(ctx, codeInterpreter); err != nil {
+				logger.Error(err, "failed to ensure SandboxWarmPool")
+				return ctrl.Result{}, err
+			}
+		} else {
+			// Delete SandboxWarmPool if WarmPoolSize is 0 or nil
+			if err := r.deleteSandboxWarmPool(ctx, codeInterpreter); err != nil {
+				logger.Error(err, "failed to delete SandboxWarmPool")
+				return ctrl.Result{}, err
+			}
+			// Delete SandboxTemplate if WarmPoolSize is 0 or nil
+			if err := r.deleteSandboxTemplate(ctx, codeInterpreter); err != nil {
+				logger.Error(err, "failed to delete SandboxTemplate")
+				return ctrl.Result{}, err
+			}
 		}
 	}
 

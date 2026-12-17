@@ -56,6 +56,13 @@ type AgentRuntimeSpec struct {
 	// +kubebuilder:validation:Required
 	// +kubebuilder:default="8h"
 	MaxSessionDuration *metav1.Duration `json:"maxSessionDuration,omitempty" protobuf:"bytes,3,opt,name=maxSessionDuration"`
+
+	// SandboxPoolName selects the execution backend for sandboxes created from this runtime.
+	// When empty, sandboxes run on the Kubernetes agent-sandbox Pod track.
+	// When set to "default", sandboxes run on the node-local VM pool via sandbox-manager.
+	// +kubebuilder:validation:Enum="";default
+	// +optional
+	SandboxPoolName string `json:"sandboxPoolName,omitempty"`
 }
 
 // AgentRuntimeStatus represents the observed state of an AgentRuntime.

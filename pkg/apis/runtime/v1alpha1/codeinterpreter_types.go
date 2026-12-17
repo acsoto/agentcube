@@ -81,6 +81,13 @@ type CodeInterpreterSpec struct {
 	// +kubebuilder:validation:Enum=picod;none
 	// +optional
 	AuthMode AuthModeType `json:"authMode,omitempty"`
+
+	// SandboxPoolName selects the execution backend for sandboxes created from this template.
+	// When empty, sandboxes run on the Kubernetes agent-sandbox Pod track.
+	// When set to "default", sandboxes run on the node-local VM pool via sandbox-manager.
+	// +kubebuilder:validation:Enum="";default
+	// +optional
+	SandboxPoolName string `json:"sandboxPoolName,omitempty"`
 }
 
 // CodeInterpreterStatus represents the observed state of a CodeInterpreter.

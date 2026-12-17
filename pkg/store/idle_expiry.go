@@ -21,12 +21,19 @@ import (
 	"time"
 )
 
-// updateSessionIdleExpiryLua only advances the deadline of an existing session.
+// updateSessionIdleExpiryLua only advances the deadline of an active session.
+// Sessions in creating or deleting state are rejected with -1.
 // In cluster mode its keys must share a hash slot, so it assumes the currently
 // supported non-cluster Redis and Valkey deployments.
 const updateSessionIdleExpiryLua = `
-if redis.call("EXISTS", KEYS[1]) == 0 then
+local raw = redis.call("GET", KEYS[1])
+if not raw then
 	return 0
+end
+local obj = cjson.decode(raw)
+local status = obj["status"] or ""
+if status == "creating" or status == "deleting" then
+	return -1
 end
 local current = redis.call("ZSCORE", KEYS[2], ARGV[1])
 if not current or tonumber(ARGV[2]) > tonumber(current) then

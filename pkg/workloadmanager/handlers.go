@@ -34,6 +34,7 @@ import (
 	extensionsv1beta1 "sigs.k8s.io/agent-sandbox/extensions/api/v1beta1"
 
 	"github.com/volcano-sh/agentcube/pkg/api"
+	runtimev1alpha1 "github.com/volcano-sh/agentcube/pkg/apis/runtime/v1alpha1"
 	"github.com/volcano-sh/agentcube/pkg/common/types"
 	"github.com/volcano-sh/agentcube/pkg/store"
 )
@@ -163,6 +164,39 @@ func (s *Server) handleSandboxCreate(c *gin.Context, kind string) {
 	if statusCode != 0 {
 		respondError(c, statusCode, errMsg)
 		return
+	}
+
+	if kind == types.CodeInterpreterKind && s.informers != nil && s.informers.CodeInterpreterLister != nil {
+		if ci, getErr := s.informers.CodeInterpreterLister.CodeInterpreters(sandboxReq.Namespace).Get(sandboxReq.Name); getErr == nil && ci.Spec.SandboxPoolName != "" {
+			if ci.Spec.SandboxPoolName != runtimev1alpha1.SandboxPoolNameDefault {
+				respondError(c, http.StatusBadRequest, fmt.Sprintf("unsupported sandboxPoolName %q", ci.Spec.SandboxPoolName))
+				return
+			}
+			sb, vmErr := s.createVMPoolSandbox(c.Request.Context(), ci, vmCreateOptions{
+				TemplateID:           sandboxReq.Name,
+				OwnerID:              ownerID,
+				RequestedTTL:         sandboxReq.RequestedTTL(),
+				RequestedIdleTimeout: sandboxReq.RequestedIdleTimeout(),
+				Metadata:             sandboxReq.Metadata,
+				InitEnvd:             false,
+			})
+			if vmErr != nil {
+				s.respondE2BCreateError(c, vmErr)
+				return
+			}
+			respondJSON(c, http.StatusOK, &types.CreateSandboxResponse{
+				Kind:        sb.Kind,
+				SessionID:   sb.SessionID,
+				SandboxID:   sb.SandboxID,
+				SandboxName: sb.Name,
+				EntryPoints: sb.EntryPoints,
+				OwnerID:     sb.OwnerID,
+				CreatedAt:   sb.CreatedAt,
+				ExpiresAt:   sb.ExpiresAt,
+				Metadata:    sb.Metadata,
+			})
+			return
+		}
 	}
 
 	sandbox, sandboxClaim, sandboxEntry, err := s.buildSandboxResources(sandboxReq, ownerID)
@@ -550,11 +584,15 @@ func requireSandboxOwnerID(c *gin.Context) (string, bool) {
 
 // handleUpdateSessionTTL updates or extends a session's ExpiresAt, capped by MaxSessionDuration.
 func (s *Server) handleUpdateSessionTTL(c *gin.Context) {
-	sessionID := c.Param("sessionId")
 	ownerID, ok := requireSandboxOwnerID(c)
 	if !ok {
 		return
 	}
+	s.updateSessionTTLForOwner(c, ownerID)
+}
+
+func (s *Server) updateSessionTTLForOwner(c *gin.Context, ownerID string) {
+	sessionID := c.Param("sessionId")
 
 	var req types.UpdateSandboxTTLRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -589,7 +627,7 @@ func (s *Server) handleUpdateSessionTTL(c *gin.Context) {
 		respondError(c, http.StatusNotFound, fmt.Sprintf("Session ID %s has expired", sessionID))
 		return
 	}
-	if sandbox.Status != "ready" {
+	if sandbox.Status != types.SandboxStatusReady && sandbox.Status != types.SandboxStatusRunning {
 		respondError(c, http.StatusConflict, fmt.Sprintf("Session ID %s is not ready", sessionID))
 		return
 	}
@@ -608,6 +646,10 @@ func (s *Server) handleUpdateSessionTTL(c *gin.Context) {
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			respondError(c, http.StatusNotFound, fmt.Sprintf("Session ID %s not found", sessionID))
+			return
+		}
+		if errors.Is(err, store.ErrConflict) {
+			respondError(c, http.StatusConflict, fmt.Sprintf("Session ID %s is not ready", sessionID))
 			return
 		}
 		klog.Errorf("update sandbox expiry for sessionID %s failed: %v", sessionID, err)
@@ -637,12 +679,16 @@ func (s *Server) handleDeleteSandbox(c *gin.Context) {
 }
 
 func (s *Server) handleDeleteSandboxByKind(c *gin.Context, expectedKind string) {
-	sessionID := c.Param("sessionId")
 	ownerID, statusCode, errMsg := resolveSandboxOwnerID(c.Request)
 	if statusCode != 0 {
 		respondError(c, statusCode, errMsg)
 		return
 	}
+	s.deleteSandboxByKindAndOwner(c, expectedKind, ownerID, false)
+}
+
+func (s *Server) deleteSandboxByKindAndOwner(c *gin.Context, expectedKind string, ownerID string, useSystemClient bool) {
+	sessionID := c.Param("sessionId")
 
 	// Query sandbox from store
 	sandbox, err := s.storeClient.GetSandboxBySessionID(c.Request.Context(), sessionID)
@@ -669,9 +715,28 @@ func (s *Server) handleDeleteSandboxByKind(c *gin.Context, expectedKind string) 
 		return
 	}
 
-	dynamicClient, ok := s.resolveDynamicClient(c)
-	if !ok {
+	if sandbox.IsVMPool() {
+		if err := deleteVMSandbox(c.Request.Context(), s.storeClient, s.sandboxNodeLister, s.sandboxManagerClient, sandbox, false); err != nil {
+			klog.Errorf("failed to delete vm sandbox %s on node %s: %v", sandbox.SessionID, sandbox.NodeName, err)
+			respondError(c, http.StatusInternalServerError, "internal server error")
+			return
+		}
+		klog.Infof("delete vm sandbox %s on node %s successfully", sandbox.SessionID, sandbox.NodeName)
+		respondJSON(c, http.StatusOK, map[string]string{
+			"message": "Sandbox deleted successfully",
+		})
 		return
+	}
+
+	var dynamicClient dynamic.Interface
+	if useSystemClient {
+		dynamicClient = s.k8sClient.dynamicClient
+	} else {
+		var ok bool
+		dynamicClient, ok = s.resolveDynamicClient(c)
+		if !ok {
+			return
+		}
 	}
 
 	if err := deleteSandboxResource(c.Request.Context(), dynamicClient, sandbox); err != nil {

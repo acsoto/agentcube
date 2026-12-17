@@ -24,6 +24,7 @@ import (
 	cubeinformers "github.com/volcano-sh/agentcube/client-go/informers/externalversions"
 	cubelisters "github.com/volcano-sh/agentcube/client-go/listers/runtime/v1alpha1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/dynamic/dynamicinformer"
 	"k8s.io/client-go/tools/cache"
 )
 
@@ -53,9 +54,12 @@ var (
 type Informers struct {
 	AgentRuntimeLister      cubelisters.AgentRuntimeLister
 	CodeInterpreterLister   cubelisters.CodeInterpreterLister
+	SandboxNodeLister       SandboxNodeLister
 	AgentRuntimeInformer    cache.SharedIndexInformer
 	CodeInterpreterInformer cache.SharedIndexInformer
+	SandboxNodeInformer     cache.SharedIndexInformer
 	cubeInformerFactory     cubeinformers.SharedInformerFactory
+	dynamicInformerFactory  dynamicinformer.DynamicSharedInformerFactory
 }
 
 func NewInformers(k8sClient *K8sClient) *Informers {
@@ -71,6 +75,18 @@ func NewInformers(k8sClient *K8sClient) *Informers {
 	}
 }
 
+// EnableSandboxNodeInformer attaches a cluster-scoped dynamic informer for
+// SandboxNode resources used by VM-pool scheduling and deletion UID checks.
+func (ifm *Informers) EnableSandboxNodeInformer(k8sClient *K8sClient) {
+	if k8sClient == nil || k8sClient.dynamicInformer == nil {
+		return
+	}
+	snInformer := k8sClient.dynamicInformer.ForResource(SandboxNodeGVR)
+	ifm.SandboxNodeInformer = snInformer.Informer()
+	ifm.SandboxNodeLister = &dynamicSandboxNodeLister{lister: snInformer.Lister()}
+	ifm.dynamicInformerFactory = k8sClient.dynamicInformer
+}
+
 func (ifm *Informers) RunAndWaitForCacheSync(ctx context.Context) error {
 	ifm.run(ctx.Done())
 	ctxTimeout, cancel := context.WithTimeout(ctx, 1*time.Minute)
@@ -83,6 +99,9 @@ func (ifm *Informers) RunAndWaitForCacheSync(ctx context.Context) error {
 
 func (ifm *Informers) run(stopCh <-chan struct{}) {
 	ifm.cubeInformerFactory.Start(stopCh)
+	if ifm.dynamicInformerFactory != nil {
+		ifm.dynamicInformerFactory.Start(stopCh)
+	}
 }
 
 func (ifm *Informers) waitForCacheSync(ctx context.Context) error {
@@ -97,6 +116,12 @@ func (ifm *Informers) waitForCacheSync(ctx context.Context) error {
 			return fmt.Errorf("timed out waiting for %v caches to sync: %w", CodeInterpreterGVR, err)
 		}
 		return fmt.Errorf("timed out waiting for %v caches to sync", CodeInterpreterGVR)
+	}
+	if ifm.SandboxNodeInformer != nil && !cache.WaitForCacheSync(ctx.Done(), ifm.SandboxNodeInformer.HasSynced) {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("timed out waiting for %v caches to sync: %w", SandboxNodeGVR, err)
+		}
+		return fmt.Errorf("timed out waiting for %v caches to sync", SandboxNodeGVR)
 	}
 	return nil
 }

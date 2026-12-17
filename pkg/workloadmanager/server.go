@@ -36,16 +36,19 @@ import (
 
 // Server is the main structure for workload manager
 type Server struct {
-	config            *Config
-	router            *gin.Engine
-	httpServer        *http.Server
-	k8sClient         *K8sClient
-	sandboxController *SandboxReconciler
-	tokenCache        *TokenCache
-	informers         *Informers
-	storeClient       store.Store
-	wg                sync.WaitGroup
-	certWatcher       *mtls.CertWatcher // mTLS cert watcher for graceful cleanup
+	config               *Config
+	router               *gin.Engine
+	httpServer           *http.Server
+	k8sClient            *K8sClient
+	sandboxController    *SandboxReconciler
+	tokenCache           *TokenCache
+	informers            *Informers
+	sandboxNodeLister    SandboxNodeLister
+	sandboxManagerClient SandboxManagerClient
+	envdClient           EnvdClient
+	storeClient          store.Store
+	wg                   sync.WaitGroup
+	certWatcher          *mtls.CertWatcher // mTLS cert watcher for graceful cleanup
 }
 
 type Config struct {
@@ -66,6 +69,17 @@ type Config struct {
 	SandboxReadyProbeTimeout time.Duration
 	// SandboxReadyProbeInterval is the retry interval for sandbox entrypoint probes.
 	SandboxReadyProbeInterval time.Duration
+
+	// EnableVMPool enables watching SandboxNode resources for VM-pool scheduling.
+	EnableVMPool bool
+	// SandboxManagerNodePort is the NodePort exposed by node-local sandbox-manager (default 30090).
+	SandboxManagerNodePort int
+	// SandboxProxyPort is the node-local sandbox-proxy port combined with entrypoint IP (default 8080).
+	SandboxProxyPort int
+	// SandboxNodeStaleTimeout is the maximum age of SandboxNode.status.lastReportedAt (default 60s).
+	SandboxNodeStaleTimeout time.Duration
+	// DefaultNamespace is the default Kubernetes namespace used by single-tenant E2B endpoints.
+	DefaultNamespace string
 
 	// MTLSConfig holds the mutual TLS certificate paths (cert, key, CA bundle).
 	// When all paths are present, mutual TLS is used on the WorkloadManager listener.
@@ -97,13 +111,21 @@ func NewServer(config *Config, sandboxController *SandboxReconciler) (*Server, e
 	// Create token cache (cache up to 1000 tokens, 5min TTL)
 	tokenCache := NewTokenCache(1000, 5*time.Minute)
 
+	informers := NewInformers(k8sClient)
+	if config.EnableVMPool {
+		informers.EnableSandboxNodeInformer(k8sClient)
+	}
+
 	server := &Server{
-		config:            config,
-		k8sClient:         k8sClient,
-		sandboxController: sandboxController,
-		tokenCache:        tokenCache,
-		informers:         NewInformers(k8sClient),
-		storeClient:       store.Storage(),
+		config:               config,
+		k8sClient:            k8sClient,
+		sandboxController:    sandboxController,
+		tokenCache:           tokenCache,
+		informers:            informers,
+		sandboxNodeLister:    informers.SandboxNodeLister,
+		sandboxManagerClient: newHTTPSandboxManagerClient(config.SandboxManagerNodePort),
+		envdClient:           newHTTPEnvdClient(),
+		storeClient:          store.Storage(),
 	}
 
 	// Setup routes
@@ -132,6 +154,10 @@ func (s *Server) setupRoutes() {
 	v1Group.POST("/code-interpreter", s.handleCodeInterpreterCreate)
 	v1Group.PATCH("/code-interpreter/sessions/:sessionId/ttl", s.handleUpdateSessionTTL)
 	v1Group.DELETE("/code-interpreter/sessions/:sessionId", s.handleDeleteCodeInterpreterSession)
+	// E2B single-tenant management endpoints (Pod track & VM pool track)
+	v1Group.POST("/e2b/sandboxes", s.handleE2BSandboxCreate)
+	v1Group.PATCH("/e2b/sandboxes/:sessionId/ttl", s.handleE2BUpdateSessionTTL)
+	v1Group.DELETE("/e2b/sandboxes/:sessionId", s.handleE2BDeleteSandbox)
 }
 
 // Start starts the API server
@@ -160,6 +186,8 @@ func (s *Server) Start(ctx context.Context) error {
 	klog.Infof("Server listening on %s", addr)
 
 	gc := newGarbageCollector(s.k8sClient, s.storeClient, 15*time.Second)
+	gc.nodeLister = s.sandboxNodeLister
+	gc.smClient = s.sandboxManagerClient
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()

@@ -92,13 +92,18 @@ func NewServer(config *Config) (*Server, error) {
 		DisableCompression: false,
 	}
 
+	var e2bWMClient e2b.WorkloadManagerClient
+	if mgr, ok := sessionManager.(*manager); ok {
+		e2bWMClient = e2b.NewHTTPWorkloadManagerClient(mgr.workloadMgrAddr, mgr.httpClient, loadWorkloadManagerAuthToken)
+	}
+
 	server := &Server{
 		config:         config,
 		sessionManager: sessionManager,
 		storeClient:    store.Storage(),
 		httpTransport:  httpTransport,
 		jwtManager:     jwtManager,
-		e2bHandler:     e2b.NewHandler(store.Storage()),
+		e2bHandler:     e2b.NewHandlerWithClient(store.Storage(), e2bWMClient),
 	}
 
 	// Initialize OIDC validator when issuer URL is configured.

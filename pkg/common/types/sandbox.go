@@ -27,6 +27,18 @@ import (
 const (
 	DefaultSandboxIdleTimeout = 15 * time.Minute
 
+	SandboxBackendK8s    = "k8s"
+	SandboxBackendVMPool = "vmpool"
+
+	SandboxStatusCreating = "creating"
+	SandboxStatusRunning  = "running"
+	SandboxStatusReady    = "ready"
+	SandboxStatusDeleting = "deleting"
+
+	// E2BDefaultOwnerID is the fixed single-tenant owner ID used by E2B v1
+	// sessions so they reuse the existing owner session index without extra keys.
+	E2BDefaultOwnerID = "agentcube-e2b"
+
 	maxMetadataEntries     = 64
 	maxMetadataKeyLength   = 128
 	maxMetadataValueLength = 1024
@@ -55,6 +67,29 @@ type SandboxInfo struct {
 	// a raw nanosecond integer, making the persisted JSON unambiguous.
 	IdleTimeout metav1.Duration `json:"idleTimeout,omitempty"`
 	Status      string          `json:"status"`
+
+	// VM-pool backend placement and ownership fields.
+	Backend        string `json:"backend,omitempty"`
+	NodeName       string `json:"nodeName,omitempty"`
+	NodeIP         string `json:"nodeIP,omitempty"`
+	SandboxNodeUID string `json:"sandboxNodeUid,omitempty"`
+}
+
+// IsVisible reports whether the sandbox is in a client-visible active state
+// (i.e. neither creating nor deleting) and has not expired as of now.
+func (s *SandboxInfo) IsVisible(now time.Time) bool {
+	if s == nil {
+		return false
+	}
+	if s.Status == SandboxStatusCreating || s.Status == SandboxStatusDeleting {
+		return false
+	}
+	return s.ExpiresAt.After(now)
+}
+
+// IsVMPool reports whether this sandbox is backed by the node-local VM pool.
+func (s *SandboxInfo) IsVMPool() bool {
+	return s != nil && s.Backend == SandboxBackendVMPool
 }
 
 // IdleExpiryTime returns the deadline for activity at the given time.
@@ -114,6 +149,64 @@ type UpdateSandboxTTLRequest struct {
 type UpdateSandboxTTLResponse struct {
 	SessionID string    `json:"sessionId"`
 	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// CreateE2BSandboxRequest is the Router-to-WorkloadManager payload for creating
+// an E2B sandbox backed by a CodeInterpreter template (Pod or VM pool track).
+type CreateE2BSandboxRequest struct {
+	TemplateID  string            `json:"templateID"`
+	Namespace   string            `json:"namespace,omitempty"`
+	TTL         *int64            `json:"ttl,omitempty"`
+	IdleTimeout *int64            `json:"idleTimeout,omitempty"`
+	EnvVars     map[string]string `json:"envVars,omitempty"`
+	Metadata    map[string]string `json:"metadata,omitempty"`
+}
+
+// Validate checks CreateE2BSandboxRequest fields.
+func (r *CreateE2BSandboxRequest) Validate() error {
+	if r.TemplateID == "" {
+		return fmt.Errorf("templateID is required")
+	}
+	if r.TTL != nil {
+		if err := validateDurationSeconds("ttl", *r.TTL); err != nil {
+			return err
+		}
+	}
+	if r.IdleTimeout != nil {
+		if err := validateDurationSeconds("idleTimeout", *r.IdleTimeout); err != nil {
+			return err
+		}
+	}
+	return validateMetadata(r.Metadata)
+}
+
+// RequestedTTL returns the requested session lifetime, or zero if omitted.
+func (r *CreateE2BSandboxRequest) RequestedTTL() time.Duration {
+	if r.TTL == nil {
+		return 0
+	}
+	return time.Duration(*r.TTL) * time.Second
+}
+
+// RequestedIdleTimeout returns the requested idle timeout, or zero if omitted.
+func (r *CreateE2BSandboxRequest) RequestedIdleTimeout() time.Duration {
+	if r.IdleTimeout == nil {
+		return 0
+	}
+	return time.Duration(*r.IdleTimeout) * time.Second
+}
+
+// CreateE2BSandboxResponse is returned by WorkloadManager for POST /v1/e2b/sandboxes.
+type CreateE2BSandboxResponse struct {
+	SessionID       string              `json:"sessionId"`
+	SandboxID       string              `json:"sandboxId"`
+	TemplateID      string              `json:"templateId"`
+	EnvdVersion     string              `json:"envdVersion"`
+	EnvdAccessToken string              `json:"envdAccessToken,omitempty"`
+	EntryPoints     []SandboxEntryPoint `json:"entryPoints,omitempty"`
+	CreatedAt       time.Time           `json:"createdAt"`
+	ExpiresAt       time.Time           `json:"expiresAt"`
+	Metadata        map[string]string   `json:"metadata,omitempty"`
 }
 
 func validateDurationSeconds(field string, seconds int64) error {

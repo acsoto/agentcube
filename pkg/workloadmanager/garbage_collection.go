@@ -38,6 +38,8 @@ type garbageCollector struct {
 	k8sClient   *K8sClient
 	interval    time.Duration
 	storeClient store.Store
+	nodeLister  SandboxNodeLister
+	smClient    SandboxManagerClient
 }
 
 func newGarbageCollector(k8sClient *K8sClient, storeClient store.Store, interval time.Duration) *garbageCollector {
@@ -90,6 +92,14 @@ func (gc *garbageCollector) once() {
 	errs := make([]error, 0, len(gcSandboxes))
 	// delete sandboxes
 	for _, gcSandbox := range gcSandboxes {
+		if gcSandbox.IsVMPool() {
+			if err := deleteVMSandbox(ctx, gc.storeClient, gc.nodeLister, gc.smClient, gcSandbox, true); err != nil {
+				errs = append(errs, err)
+			} else {
+				klog.Infof("garbage collector vm sandbox session %s deleted", gcSandbox.SessionID)
+			}
+			continue
+		}
 		if gcSandbox.Kind == types.SandboxClaimsKind {
 			err = deleteSandboxClaim(ctx, gc.k8sClient.dynamicClient, gcSandbox.SandboxNamespace, gcSandbox.Name)
 		} else {

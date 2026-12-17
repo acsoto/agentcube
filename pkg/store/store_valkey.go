@@ -166,6 +166,13 @@ func (vs *valkeyStore) GetSandboxBySessionID(ctx context.Context, sessionID stri
 	return &sandboxRedis, nil
 }
 
+var (
+	storeValkeySandboxScript         = valkey.NewLuaScript(storeSandboxLua)
+	rebindValkeyCreatingScript       = valkey.NewLuaScript(rebindCreatingSandboxLua)
+	activateValkeySandboxScript      = valkey.NewLuaScript(activateSandboxLua)
+	beginValkeySandboxDeletionScript = valkey.NewLuaScript(beginSandboxDeletionLua)
+)
+
 // StoreSandbox store sandbox into storage
 func (vs *valkeyStore) StoreSandbox(ctx context.Context, sandboxStore *types.SandboxInfo) error {
 	if sandboxStore == nil {
@@ -185,21 +192,132 @@ func (vs *valkeyStore) StoreSandbox(ctx context.Context, sandboxStore *types.San
 		return fmt.Errorf("StoreSandbox: marshal sandbox: %w", err)
 	}
 
-	commands := make(valkey.Commands, 0, 4)
-	commands = append(commands, vs.cli.B().Setnx().Key(sessionKey).Value(string(b)).Build())
-	commands = append(commands, vs.cli.B().Zadd().Key(vs.expiryIndexKey).ScoreMember().
-		ScoreMember(float64(sandboxStore.ExpiresAt.Unix()), sandboxStore.SessionID).Build())
+	keys := []string{sessionKey, vs.expiryIndexKey}
 	if sandboxStore.OwnerID != "" {
-		commands = append(commands, vs.cli.B().Sadd().Key(ownerSessionsKey(sandboxStore.OwnerID)).Member(sandboxStore.SessionID).Build())
+		keys = append(keys, ownerSessionsKey(sandboxStore.OwnerID))
 	}
 
-	for i, resp := range vs.cli.DoMulti(ctx, commands...) {
-		if err = resp.Error(); err != nil {
-			return fmt.Errorf("StoreSandbox: DoMulti failed: %w, command index: %v", err, i)
-		}
+	res, err := storeValkeySandboxScript.Exec(
+		ctx,
+		vs.cli,
+		keys,
+		[]string{
+			sandboxStore.SessionID,
+			string(b),
+			strconv.FormatInt(sandboxStore.ExpiresAt.Unix(), 10),
+		},
+	).AsInt64()
+	if err != nil {
+		return fmt.Errorf("StoreSandbox: valkey script exec failed: %w", err)
+	}
+	if res == 0 {
+		return ErrAlreadyExists
 	}
 
 	return nil
+}
+
+func (vs *valkeyStore) RebindCreatingSandbox(ctx context.Context, sessionID, oldNodeName, oldNodeUID, newNodeName, newNodeIP, newNodeUID string) error {
+	if sessionID == "" {
+		return errors.New("RebindCreatingSandbox: sessionID is empty")
+	}
+	res, err := rebindValkeyCreatingScript.Exec(
+		ctx,
+		vs.cli,
+		[]string{vs.sessionKey(sessionID)},
+		[]string{oldNodeName, oldNodeUID, newNodeName, newNodeIP, newNodeUID},
+	).AsInt64()
+	if err != nil {
+		return fmt.Errorf("RebindCreatingSandbox: script execution failed for sessionID %s: %w", sessionID, err)
+	}
+	switch res {
+	case 0:
+		return ErrNotFound
+	case -1:
+		return ErrConflict
+	default:
+		return nil
+	}
+}
+
+func (vs *valkeyStore) ActivateSandbox(ctx context.Context, sessionID, expectedNodeName, expectedNodeUID string, sandbox *types.SandboxInfo, now time.Time) error {
+	if sessionID == "" {
+		return errors.New("ActivateSandbox: sessionID is empty")
+	}
+	if sandbox == nil {
+		return errors.New("ActivateSandbox: sandbox is nil")
+	}
+	if sandbox.ExpiresAt.IsZero() {
+		return errors.New("ActivateSandbox: sandbox expiresAt is zero")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	b, err := json.Marshal(sandbox)
+	if err != nil {
+		return fmt.Errorf("ActivateSandbox: marshal sandbox failed: %w", err)
+	}
+
+	res, err := activateValkeySandboxScript.Exec(
+		ctx,
+		vs.cli,
+		[]string{vs.sessionKey(sessionID), vs.expiryIndexKey, vs.idleExpiryIndexKey},
+		[]string{
+			sessionID,
+			expectedNodeName,
+			expectedNodeUID,
+			strconv.FormatInt(now.UTC().Unix(), 10),
+			string(b),
+			strconv.FormatInt(sandbox.ExpiresAt.UTC().Unix(), 10),
+			strconv.FormatInt(sandbox.IdleExpiryTime(now).UTC().Unix(), 10),
+		},
+	).AsInt64()
+	if err != nil {
+		return fmt.Errorf("ActivateSandbox: script execution failed for sessionID %s: %w", sessionID, err)
+	}
+	switch res {
+	case 0:
+		return ErrNotFound
+	case -1:
+		return ErrConflict
+	default:
+		return nil
+	}
+}
+
+func (vs *valkeyStore) BeginSandboxDeletion(ctx context.Context, sessionID string, opts BeginDeleteOptions) (*types.SandboxInfo, error) {
+	if sessionID == "" {
+		return nil, errors.New("BeginSandboxDeletion: sessionID is empty")
+	}
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	retryAt := opts.RetryAt
+	if retryAt.IsZero() {
+		retryAt = now.Add(30 * time.Second)
+	}
+	onlyIfExpired := "0"
+	if opts.OnlyIfExpired {
+		onlyIfExpired = "1"
+	}
+
+	res, err := beginValkeySandboxDeletionScript.Exec(
+		ctx,
+		vs.cli,
+		[]string{vs.sessionKey(sessionID), vs.expiryIndexKey, vs.idleExpiryIndexKey},
+		[]string{
+			sessionID,
+			strconv.FormatInt(now.UTC().Unix(), 10),
+			strconv.FormatInt(retryAt.UTC().Unix(), 10),
+			onlyIfExpired,
+		},
+	).ToString()
+	if err != nil {
+		return nil, fmt.Errorf("BeginSandboxDeletion: script execution failed for sessionID %s: %w", sessionID, err)
+	}
+	return parseBeginDeleteResult(res)
 }
 
 // UpdateSandbox update sandbox obj in valkey
@@ -292,6 +410,9 @@ func (vs *valkeyStore) UpdateSandboxExpiry(ctx context.Context, sessionID string
 		}
 		return nil, fmt.Errorf("UpdateSandboxExpiry: script execution failed for sessionID %s: %w", sessionID, err)
 	}
+	if updatedJSON == "CONFLICT" {
+		return nil, ErrConflict
+	}
 
 	var sandbox types.SandboxInfo
 	if err := json.Unmarshal([]byte(updatedJSON), &sandbox); err != nil {
@@ -378,6 +499,9 @@ func (vs *valkeyStore) UpdateSessionLastActivity(ctx context.Context, sessionID 
 	}
 	if result == 0 {
 		return ErrNotFound
+	}
+	if result == -1 {
+		return ErrConflict
 	}
 	return nil
 }

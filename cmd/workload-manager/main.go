@@ -58,8 +58,13 @@ func main() {
 		enableTLS        = flag.Bool("enable-tls", false, "Enable TLS (HTTPS)")
 		tlsCert          = flag.String("tls-cert", "", "Path to TLS certificate file")
 		tlsKey           = flag.String("tls-key", "", "Path to TLS key file")
-		tlsCA            = flag.String("tls-ca", "", "Path to TLS CA certificate file")
-		enableAuth       = flag.Bool("enable-auth", false, "Enable authorization")
+		tlsCA                   = flag.String("tls-ca", "", "Path to TLS CA certificate file")
+		enableAuth              = flag.Bool("enable-auth", false, "Enable authorization")
+		enableVMPool            = flag.Bool("enable-vm-pool", false, "Enable SandboxNode informer for VM-pool scheduling")
+		sandboxManagerNodePort  = flag.Int("sandbox-manager-node-port", 30090, "NodePort of node-local sandbox-manager HTTP API")
+		sandboxProxyPort        = flag.Int("sandbox-proxy-port", 8080, "Port of node-local sandbox-proxy")
+		sandboxNodeStaleTimeout = flag.Duration("sandbox-node-stale-timeout", 60*time.Second, "Maximum age of SandboxNode.status.lastReportedAt")
+		defaultNamespace        = flag.String("default-namespace", "default", "Default namespace for single-tenant E2B sandboxes")
 	)
 
 	// Initialize klog flags
@@ -114,13 +119,18 @@ func main() {
 
 	// Create API server configuration
 	config := &workloadmanager.Config{
-		Port:             *port,
-		RuntimeClassName: *runtimeClassName,
-		EnableTLS:        *enableTLS,
-		TLSCert:          *tlsCert,
-		TLSKey:           *tlsKey,
-		EnableAuth:       *enableAuth,
-		MTLSConfig:       tlsConfig,
+		Port:                    *port,
+		RuntimeClassName:        *runtimeClassName,
+		EnableTLS:               *enableTLS,
+		TLSCert:                 *tlsCert,
+		TLSKey:                  *tlsKey,
+		EnableAuth:              *enableAuth,
+		EnableVMPool:            *enableVMPool,
+		SandboxManagerNodePort:  *sandboxManagerNodePort,
+		SandboxProxyPort:        *sandboxProxyPort,
+		SandboxNodeStaleTimeout: *sandboxNodeStaleTimeout,
+		DefaultNamespace:        *defaultNamespace,
+		MTLSConfig:              tlsConfig,
 	}
 
 	// Create and initialize API server

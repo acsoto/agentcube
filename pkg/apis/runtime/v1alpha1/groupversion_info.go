@@ -41,6 +41,7 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(GroupVersion,
 		&AgentRuntime{}, &AgentRuntimeList{},
 		&CodeInterpreter{}, &CodeInterpreterList{},
+		&SandboxNode{}, &SandboxNodeList{},
 	)
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil

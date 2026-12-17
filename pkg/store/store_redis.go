@@ -143,6 +143,13 @@ func (rs *redisStore) GetSandboxBySessionID(ctx context.Context, sessionID strin
 	return &sandboxRedis, nil
 }
 
+var (
+	storeSandboxScript         = redisv9.NewScript(storeSandboxLua)
+	rebindCreatingScript       = redisv9.NewScript(rebindCreatingSandboxLua)
+	activateSandboxScript      = redisv9.NewScript(activateSandboxLua)
+	beginSandboxDeletionScript = redisv9.NewScript(beginSandboxDeletionLua)
+)
+
 func (rs *redisStore) StoreSandbox(ctx context.Context, sandboxRedis *types.SandboxInfo) error {
 	if sandboxRedis == nil {
 		return errors.New("StoreSandbox: sandbox is nil")
@@ -161,32 +168,130 @@ func (rs *redisStore) StoreSandbox(ctx context.Context, sandboxRedis *types.Sand
 		return fmt.Errorf("StoreSandbox: marshal sandbox failed: %w", err)
 	}
 
-	pipe := rs.cli.Pipeline()
-	pipe.SetNX(ctx, sessionKey, b, 0)
-	pipe.ZAdd(ctx, rs.expiryIndexKey, redisv9.Z{
-		Score:  float64(sandboxRedis.ExpiresAt.Unix()),
-		Member: sandboxRedis.SessionID,
-	})
+	keys := []string{sessionKey, rs.expiryIndexKey}
 	if sandboxRedis.OwnerID != "" {
-		pipe.SAdd(ctx, ownerSessionsKey(sandboxRedis.OwnerID), sandboxRedis.SessionID)
+		keys = append(keys, ownerSessionsKey(sandboxRedis.OwnerID))
 	}
 
-	cmder, err := pipe.Exec(ctx)
+	res, err := storeSandboxScript.Run(
+		ctx,
+		rs.cli,
+		keys,
+		sandboxRedis.SessionID,
+		string(b),
+		sandboxRedis.ExpiresAt.Unix(),
+	).Int64()
 	if err != nil {
-		return fmt.Errorf("StoreSandbox: redis Pipeline EXEC: %w", err)
+		return fmt.Errorf("StoreSandbox: redis script exec failed: %w", err)
 	}
-
-	if len(cmder) == 0 {
-		return errors.New("StoreSandbox: unexpected empty cmder")
-	}
-
-	for i, cmd := range cmder {
-		if err = cmd.Err(); err != nil {
-			return fmt.Errorf("StoreSandbox: EXEC pipeline failed: %w, cmder index: %v", err, i)
-		}
+	if res == 0 {
+		return ErrAlreadyExists
 	}
 
 	return nil
+}
+
+func (rs *redisStore) RebindCreatingSandbox(ctx context.Context, sessionID, oldNodeName, oldNodeUID, newNodeName, newNodeIP, newNodeUID string) error {
+	if sessionID == "" {
+		return errors.New("RebindCreatingSandbox: sessionID is empty")
+	}
+	res, err := rebindCreatingScript.Run(
+		ctx,
+		rs.cli,
+		[]string{rs.sessionKey(sessionID)},
+		oldNodeName,
+		oldNodeUID,
+		newNodeName,
+		newNodeIP,
+		newNodeUID,
+	).Int64()
+	if err != nil {
+		return fmt.Errorf("RebindCreatingSandbox: script execution failed for sessionID %s: %w", sessionID, err)
+	}
+	switch res {
+	case 0:
+		return ErrNotFound
+	case -1:
+		return ErrConflict
+	default:
+		return nil
+	}
+}
+
+func (rs *redisStore) ActivateSandbox(ctx context.Context, sessionID, expectedNodeName, expectedNodeUID string, sandbox *types.SandboxInfo, now time.Time) error {
+	if sessionID == "" {
+		return errors.New("ActivateSandbox: sessionID is empty")
+	}
+	if sandbox == nil {
+		return errors.New("ActivateSandbox: sandbox is nil")
+	}
+	if sandbox.ExpiresAt.IsZero() {
+		return errors.New("ActivateSandbox: sandbox expiresAt is zero")
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	b, err := json.Marshal(sandbox)
+	if err != nil {
+		return fmt.Errorf("ActivateSandbox: marshal sandbox failed: %w", err)
+	}
+
+	res, err := activateSandboxScript.Run(
+		ctx,
+		rs.cli,
+		[]string{rs.sessionKey(sessionID), rs.expiryIndexKey, rs.idleExpiryIndexKey},
+		sessionID,
+		expectedNodeName,
+		expectedNodeUID,
+		now.UTC().Unix(),
+		string(b),
+		sandbox.ExpiresAt.UTC().Unix(),
+		sandbox.IdleExpiryTime(now).UTC().Unix(),
+	).Int64()
+	if err != nil {
+		return fmt.Errorf("ActivateSandbox: script execution failed for sessionID %s: %w", sessionID, err)
+	}
+	switch res {
+	case 0:
+		return ErrNotFound
+	case -1:
+		return ErrConflict
+	default:
+		return nil
+	}
+}
+
+func (rs *redisStore) BeginSandboxDeletion(ctx context.Context, sessionID string, opts BeginDeleteOptions) (*types.SandboxInfo, error) {
+	if sessionID == "" {
+		return nil, errors.New("BeginSandboxDeletion: sessionID is empty")
+	}
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+	retryAt := opts.RetryAt
+	if retryAt.IsZero() {
+		retryAt = now.Add(30 * time.Second)
+	}
+	onlyIfExpired := "0"
+	if opts.OnlyIfExpired {
+		onlyIfExpired = "1"
+	}
+
+	res, err := beginSandboxDeletionScript.Run(
+		ctx,
+		rs.cli,
+		[]string{rs.sessionKey(sessionID), rs.expiryIndexKey, rs.idleExpiryIndexKey},
+		sessionID,
+		now.UTC().Unix(),
+		retryAt.UTC().Unix(),
+		onlyIfExpired,
+	).Text()
+	if err != nil {
+		return nil, fmt.Errorf("BeginSandboxDeletion: script execution failed for sessionID %s: %w", sessionID, err)
+	}
+	return parseBeginDeleteResult(res)
 }
 
 // UpdateSandbox update sandbox obj in redis
@@ -274,6 +379,9 @@ func (rs *redisStore) UpdateSandboxExpiry(ctx context.Context, sessionID string,
 			return nil, ErrNotFound
 		}
 		return nil, fmt.Errorf("UpdateSandboxExpiry: script execution failed for sessionID %s: %w", sessionID, err)
+	}
+	if updatedJSON == "CONFLICT" {
+		return nil, ErrConflict
 	}
 
 	var sandbox types.SandboxInfo
@@ -365,6 +473,9 @@ func (rs *redisStore) UpdateSessionLastActivity(ctx context.Context, sessionID s
 	}
 	if result == 0 {
 		return ErrNotFound
+	}
+	if result == -1 {
+		return ErrConflict
 	}
 	return nil
 }

@@ -322,7 +322,6 @@ func TestServer_RedisIntegration(t *testing.T) {
 	}
 }
 
-<<<<<<< HEAD
 func TestServer_ReadHeaderTimeout(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
@@ -410,7 +409,8 @@ func TestServer_ReadHeaderTimeout(t *testing.T) {
 			t.Fatalf("server did not close slow-header connection in time: %v", err)
 		}
 	})
-=======
+}
+
 func TestServer_E2BDisabledWhenOIDCEnabled(t *testing.T) {
 	s := &Server{
 		config:        &Config{MaxConcurrentRequests: 10},
@@ -424,5 +424,4 @@ func TestServer_E2BDisabledWhenOIDCEnabled(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("expected 404 when OIDC is enabled, got %d", w.Code)
 	}
->>>>>>> e26dd85 (feat(router): add E2B health and sandbox get endpoints)
 }

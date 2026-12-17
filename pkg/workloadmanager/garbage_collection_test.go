@@ -42,6 +42,15 @@ func (nopStore) GetSandboxBySessionID(_ context.Context, _ string) (*types.Sandb
 }
 func (nopStore) StoreSandbox(_ context.Context, _ *types.SandboxInfo) error  { return nil }
 func (nopStore) UpdateSandbox(_ context.Context, _ *types.SandboxInfo) error { return nil }
+func (nopStore) RebindCreatingSandbox(_ context.Context, _, _, _, _, _, _ string) error {
+	return nil
+}
+func (nopStore) ActivateSandbox(_ context.Context, _, _, _ string, _ *types.SandboxInfo, _ time.Time) error {
+	return nil
+}
+func (nopStore) BeginSandboxDeletion(_ context.Context, _ string, _ store.BeginDeleteOptions) (*types.SandboxInfo, error) {
+	return nil, store.ErrNotFound
+}
 func (nopStore) UpdateSandboxExpiry(_ context.Context, _ string, _ time.Time, _ bool) (*types.SandboxInfo, error) {
 	return nil, nil
 }

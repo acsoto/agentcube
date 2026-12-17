@@ -33,6 +33,11 @@ local raw = redis.call("GET", KEYS[1])
 if not raw then
 	return false
 end
+local obj = cjson.decode(raw)
+local status = obj["status"] or ""
+if status == "creating" or status == "deleting" then
+	return "CONFLICT"
+end
 local curScore = redis.call("ZSCORE", KEYS[2], ARGV[1])
 local nowScore = tonumber(ARGV[2])
 if not curScore or tonumber(curScore) <= nowScore then
@@ -42,7 +47,6 @@ local newScore = tonumber(ARGV[3])
 if ARGV[5] == "1" and tonumber(curScore) >= newScore then
 	return raw
 end
-local obj = cjson.decode(raw)
 obj["expiresAt"] = ARGV[4]
 local updated = cjson.encode(obj)
 redis.call("SET", KEYS[1], updated)
@@ -57,7 +61,7 @@ func ownerSessionsKey(ownerID string) string {
 func filterAndSortActiveSandboxes(sandboxes []*types.SandboxInfo, namespace string, now time.Time) []*types.SandboxInfo {
 	active := make([]*types.SandboxInfo, 0, len(sandboxes))
 	for _, s := range sandboxes {
-		if s == nil || !s.ExpiresAt.After(now) {
+		if s == nil || !s.IsVisible(now) {
 			continue
 		}
 		if namespace != "" && s.SandboxNamespace != namespace {

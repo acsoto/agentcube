@@ -21,5 +21,7 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("store: not found")
+	ErrNotFound      = errors.New("store: not found")
+	ErrAlreadyExists = errors.New("store: already exists")
+	ErrConflict      = errors.New("store: conflict")
 )

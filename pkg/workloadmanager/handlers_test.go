@@ -73,6 +73,15 @@ func (f *fakeStore) UpdateSandbox(_ context.Context, _ *types.SandboxInfo) error
 	f.updateCalls++
 	return f.updateErr
 }
+func (f *fakeStore) RebindCreatingSandbox(_ context.Context, _, _, _, _, _, _ string) error {
+	return nil
+}
+func (f *fakeStore) ActivateSandbox(_ context.Context, _, _, _ string, _ *types.SandboxInfo, _ time.Time) error {
+	return nil
+}
+func (f *fakeStore) BeginSandboxDeletion(_ context.Context, _ string, _ store.BeginDeleteOptions) (*types.SandboxInfo, error) {
+	return nil, store.ErrNotFound
+}
 func (f *fakeStore) UpdateSandboxExpiry(_ context.Context, _ string, _ time.Time, _ bool) (*types.SandboxInfo, error) {
 	return nil, store.ErrNotFound
 }

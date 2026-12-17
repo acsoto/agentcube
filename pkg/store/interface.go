@@ -23,6 +23,17 @@ import (
 	"github.com/volcano-sh/agentcube/pkg/common/types"
 )
 
+// BeginDeleteOptions controls atomic deletion transition behavior.
+type BeginDeleteOptions struct {
+	// Now is the reference timestamp used when OnlyIfExpired is true.
+	Now time.Time
+	// RetryAt is the next backoff retry timestamp written to session:expiry.
+	RetryAt time.Time
+	// OnlyIfExpired requires that either session:expiry or session:idle_expiry
+	// is at or before Now before transitioning to deleting (used by GC).
+	OnlyIfExpired bool
+}
+
 type Store interface {
 	// Ping check store provider available or not
 	Ping(ctx context.Context) error
@@ -32,6 +43,17 @@ type Store interface {
 	StoreSandbox(ctx context.Context, sandboxStore *types.SandboxInfo) error
 	// UpdateSandbox update sandbox of storage
 	UpdateSandbox(ctx context.Context, sandboxStore *types.SandboxInfo) error
+	// RebindCreatingSandbox atomically updates the bound VM node of a creating
+	// sandbox when its current status is creating and its bound node matches.
+	RebindCreatingSandbox(ctx context.Context, sessionID, oldNodeName, oldNodeUID, newNodeName, newNodeIP, newNodeUID string) error
+	// ActivateSandbox atomically verifies that the session is still creating,
+	// bound to the expected node, and within its creation deadline, then stores
+	// the running sandbox record and updates expiry and idle_expiry indices.
+	ActivateSandbox(ctx context.Context, sessionID, expectedNodeName, expectedNodeUID string, sandbox *types.SandboxInfo, now time.Time) error
+	// BeginSandboxDeletion atomically transitions a session to deleting (optionally
+	// re-checking expiry/idle deadlines for GC), removes it from session:idle_expiry,
+	// and sets session:expiry to RetryAt for backoff retry.
+	BeginSandboxDeletion(ctx context.Context, sessionID string, opts BeginDeleteOptions) (*types.SandboxInfo, error)
 	// UpdateSandboxExpiry atomically verifies that the session has not expired
 	// and updates ExpiresAt and its expiry index. When extendOnly is true,
 	// ExpiresAt only moves forward.
